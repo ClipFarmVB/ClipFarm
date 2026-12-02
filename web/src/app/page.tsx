@@ -231,10 +231,16 @@ export default function HomePage() {
               style={{ animationDelay: "0.4s" }}
               aria-hidden
             >
-              {HERO_CLIPS.map(({ pos, floatClass, ...clip }) => (
+              {/* Only the front card carries text; the two behind it show
+                  their edges and nothing else (CF-681). */}
+              {HERO_CLIPS.map(({ pos, floatClass, ...clip }, i) => (
                 <div key={clip.action} style={pos}>
                   <div className={floatClass}>
-                    <MockClipCard {...clip} className="w-full" />
+                    <MockClipCard
+                      {...clip}
+                      className="w-full"
+                      edgesOnly={i < HERO_CLIPS.length - 1}
+                    />
                   </div>
                 </div>
               ))}
