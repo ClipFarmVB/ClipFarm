@@ -1,0 +1,51 @@
+# Production image for the web app (CF-685).
+#
+# Dockerfile.web is the dev image: it runs `next dev` against a bind-mounted
+# tree. This one builds once and runs `next start`, for the AWS box
+# (docker-compose.prod.yml), the way Render's buildCommand/startCommand did.
+#
+# NEXT_PUBLIC_* values are inlined into the client bundle at BUILD time, so they
+# arrive as build args, not runtime env. Changing one means rebuilding the image,
+# not restarting the container (DEPLOY_AWS.md).
+#
+# Deliberately absent: SENTRY_AUTH_TOKEN. A build arg is visible in the image's
+# history, and next.config.ts only uploads source maps when the token is set, so
+# without it the build succeeds and Sentry gets minified stack traces. Passing it
+# as a BuildKit secret is the follow-up if readable traces are wanted.
+
+FROM node:20-alpine AS build
+WORKDIR /app
+COPY package.json package-lock.json ./
+COPY web/package.json ./web/package.json
+RUN npm ci
+COPY web ./web
+
+ARG NEXT_PUBLIC_API_URL
+ARG NEXT_PUBLIC_SUPABASE_URL
+ARG NEXT_PUBLIC_SUPABASE_ANON_KEY
+ARG NEXT_PUBLIC_SENTRY_DSN
+ARG NEXT_PUBLIC_SENTRY_ENVIRONMENT
+ARG NEXT_PUBLIC_SOCIAL_ENABLED
+ARG NEXT_PUBLIC_PUBLIC_POSTING_ENABLED
+ARG SENTRY_RELEASE
+ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL \
+    NEXT_PUBLIC_SUPABASE_URL=$NEXT_PUBLIC_SUPABASE_URL \
+    NEXT_PUBLIC_SUPABASE_ANON_KEY=$NEXT_PUBLIC_SUPABASE_ANON_KEY \
+    NEXT_PUBLIC_SENTRY_DSN=$NEXT_PUBLIC_SENTRY_DSN \
+    NEXT_PUBLIC_SENTRY_ENVIRONMENT=$NEXT_PUBLIC_SENTRY_ENVIRONMENT \
+    NEXT_PUBLIC_SOCIAL_ENABLED=$NEXT_PUBLIC_SOCIAL_ENABLED \
+    NEXT_PUBLIC_PUBLIC_POSTING_ENABLED=$NEXT_PUBLIC_PUBLIC_POSTING_ENABLED \
+    SENTRY_RELEASE=$SENTRY_RELEASE \
+    NEXT_PUBLIC_SENTRY_RELEASE=$SENTRY_RELEASE \
+    NEXT_TELEMETRY_DISABLED=1
+RUN npm run build --workspace=web
+
+FROM node:20-alpine
+WORKDIR /app
+ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1
+# Owned by `node`, not root: `next start` writes its cache under web/.next at
+# runtime, and a root-owned tree makes that fail for the non-root user below.
+COPY --from=build --chown=node:node /app /app
+USER node
+EXPOSE 3000
+CMD ["npm", "--workspace=web", "run", "start", "--", "--hostname", "0.0.0.0", "--port", "3000"]

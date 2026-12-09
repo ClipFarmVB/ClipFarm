@@ -1,0 +1,89 @@
+# Production on AWS (Lightsail)
+
+Production runs on one AWS Lightsail instance (CF-685), paid from AWS credits.
+It replaced Render; `DEPLOY_RENDER.md` and `render.yaml` describe the old setup
+and stay until the cutover is final.
+
+## What runs where
+
+| Piece | Where |
+|---|---|
+| web, api, worker, redis, Caddy (HTTPS) | the box, under Docker Compose |
+| Postgres + Auth | Supabase (unchanged) |
+| Video, clips, thumbnails | Cloudflare R2 (unchanged) |
+| Ball tracking + pose | Modal GPU (unchanged) |
+| Errors | Sentry (unchanged) |
+
+The box: `clipfarm-prod-1`, AWS account `196229335312`, region `us-east-2`
+(the account's organisation policy allows no other region), bundle `large_3_0`
+(2 vCPU, 8 GB RAM, 160 GB SSD, $44/month), Ubuntu 24.04 with 4 GB swap and
+unattended security upgrades. Static IP `clipfarm-prod-ip`.
+
+Firewall: 80 and 443 open; 22 open to one admin IP only. If yours changes,
+update it in the Lightsail console (Networking tab) or with
+`aws lightsail put-instance-public-ports` — that call replaces the whole rule
+set, so pass all three rules.
+
+## Layout on the box
+
+```
+~/clipfarm/shared/.env.docker     secrets and settings — the only copy; chmod 600
+~/clipfarm/releases/<sha>/        one unpacked commit per deploy (five kept)
+~/clipfarm/current -> releases/<sha>
+```
+
+Compose's project name is fixed (`name: clipfarm`), so Redis data and Caddy's
+certificates persist across releases.
+
+## Deploying
+
+From your machine, in a checkout of this repo:
+
+```bash
+BOX_HOST=ubuntu@<box ip> scripts/ship-to-box.sh            # origin/main
+BOX_HOST=ubuntu@<box ip> scripts/ship-to-box.sh <ref>      # anything else, e.g. to roll back
+```
+
+It ships the committed tree with `git archive` (the box holds no GitHub
+credentials), then `scripts/deploy-box.sh` on the box builds every image,
+runs `alembic upgrade head`, and only then replaces the containers. A failed
+build or migration leaves the running site untouched.
+
+**Deploying stops the worker mid-game.** It gets two minutes to finish; after
+that the game is requeued and reprocessed (`task_acks_late`). Avoid deploying
+during an upload you care about.
+
+**`NEXT_PUBLIC_*` changes need a deploy**, not a restart — they are compiled
+into the web bundle.
+
+## Settings and secrets
+
+`deploy/env.box.example` lists every key, grouped, with notes. To edit on the
+box: `nano ~/clipfarm/shared/.env.docker`, then redeploy. A key the stack
+cannot run without stops the deploy with its name.
+
+Backend secrets reach only `api` and `worker`. The web container gets none of
+them — its public values are baked in at build.
+
+## Operating it
+
+```bash
+ssh -i ~/.ssh/clipfarm-prod.pem ubuntu@<box ip>
+cd ~/clipfarm/current
+C="docker compose --env-file .env.docker -f docker-compose.yml -f docker-compose.prod.yml"
+$C ps                       # what is running
+$C logs -f --tail=100 api   # or worker, web, caddy
+$C restart worker
+```
+
+Containers restart on their own after a crash or a reboot. There is no
+autoscaling and no second box: if the instance is lost, a new one is set up from
+this file and the shared `.env.docker` (keep a copy somewhere safe — it is the
+one thing on the box that cannot be rebuilt from the repo).
+
+## Hostnames and HTTPS
+
+Caddy (`deploy/Caddyfile`) serves `WEB_HOST` and `API_HOST` from `.env.docker`
+and gets and renews their certificates itself. Production is `clipfarm.ca` /
+`api.clipfarm.ca`, with DNS A records pointing at the static IP. Staging used
+`<ip-with-dashes>.sslip.io` names, which need no DNS records at all.
