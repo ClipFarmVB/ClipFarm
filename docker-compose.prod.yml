@@ -29,8 +29,76 @@
 # game fails outright rather than inventing clips. Deploy both Modal apps first:
 #   modal deploy ml/modal_app.py     # ball tracking (CF-11)
 #   modal deploy ml/modal_pose.py    # pose (CF-164)
+#
+# CF-685 — THE WHOLE SITE, NOT ONLY THE BACKEND. Production moved off Render to a
+# single AWS Lightsail box, so this file now also runs the web app (a production
+# build, Dockerfile.web.prod) and Caddy, which terminates HTTPS and is the only
+# service with published ports. On that box it is driven by scripts/deploy-box.sh,
+# which runs the equivalent of:
+#
+#   docker compose --env-file .env.docker -f docker-compose.yml -f docker-compose.prod.yml \
+#     up -d --build caddy web api worker redis
+#
+# `--env-file .env.docker` is what feeds the ${...} below: the web image's
+# NEXT_PUBLIC_* build args, and Caddy's hostnames. Each is written `:?` so a
+# missing value stops the deploy by name instead of building a site that talks to
+# localhost. DEPLOY_AWS.md is the runbook.
 
 services:
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"     # HTTP/3
+    environment:
+      WEB_HOST: ${WEB_HOST:?set WEB_HOST in .env.docker}
+      API_HOST: ${API_HOST:?set API_HOST in .env.docker}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      # Certificates and the ACME account live here. Losing this volume costs a
+      # re-issue, which Let's Encrypt rate-limits per domain — don't prune it.
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - web
+      - api
+
+  web:
+    # The base file's web service is `next dev` on a bind-mounted tree. Here it is
+    # a built image: no source mounts, no published port (Caddy is the way in),
+    # and no web/.env.local, which does not exist on the box.
+    image: clipfarm-web
+    build:
+      context: .
+      dockerfile: Dockerfile.web.prod
+      args:
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:?set NEXT_PUBLIC_API_URL in .env.docker}
+        NEXT_PUBLIC_SUPABASE_URL: ${NEXT_PUBLIC_SUPABASE_URL:?set NEXT_PUBLIC_SUPABASE_URL in .env.docker}
+        NEXT_PUBLIC_SUPABASE_ANON_KEY: ${NEXT_PUBLIC_SUPABASE_ANON_KEY:?set NEXT_PUBLIC_SUPABASE_ANON_KEY in .env.docker}
+        NEXT_PUBLIC_SENTRY_DSN: ${NEXT_PUBLIC_SENTRY_DSN:-}
+        NEXT_PUBLIC_SENTRY_ENVIRONMENT: ${NEXT_PUBLIC_SENTRY_ENVIRONMENT:-production}
+        NEXT_PUBLIC_SOCIAL_ENABLED: ${NEXT_PUBLIC_SOCIAL_ENABLED:-false}
+        NEXT_PUBLIC_PUBLIC_POSTING_ENABLED: ${NEXT_PUBLIC_PUBLIC_POSTING_ENABLED:-false}
+        SENTRY_RELEASE: ${GIT_SHA:-}
+    # No env file at all. .env.docker holds the backend's secrets — the Supabase
+    # service-role key, R2 and Modal credentials — and the web server needs none
+    # of them: its NEXT_PUBLIC_* values are compiled into the build above. On
+    # Render the web service never had them either; sharing one file on this box
+    # must not change that.
+    env_file: !reset []
+    # `!override`, not a merge: the base sets NEXT_PUBLIC_API_URL to
+    # http://localhost:8000 for the dev stack, and server-side code reading it at
+    # runtime would then disagree with the URL baked into the client bundle.
+    environment: !override
+      NODE_ENV: production
+      NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:?set NEXT_PUBLIC_API_URL in .env.docker}
+    command: !reset null
+    ports: !reset []
+    volumes: !override []
+    restart: unless-stopped
+
   api:
     # Supabase via .env.docker DATABASE_URL — drop the local-db dependency, the
     # source bind-mounts, and reload. Migrations do NOT run on boot: the start
@@ -40,7 +108,12 @@ services:
       redis:
         condition: service_healthy
     volumes: !override []
+    # Not published (CF-685). Caddy reaches the api on the compose network; a
+    # host port would put an un-TLS'd api on the internet beside the real one,
+    # held shut only by the Lightsail firewall.
+    ports: !reset []
     environment:
+      SENTRY_RELEASE: ${GIT_SHA:-}
       # This box IS production, so hold it to the production config check
       # (CF-172): the api refuses to start when DATABASE_URL, the Supabase keys
       # or the R2 credentials are missing from .env.docker, naming the ones that
@@ -99,6 +172,13 @@ services:
       # Same production config check as the api above (CF-172) — the worker
       # reads the same credentials and fails just as quietly without them.
       ENVIRONMENT: production
+      SENTRY_RELEASE: ${GIT_SHA:-}
+    # A deploy stops the worker mid-game. Celery's solo pool finishes the task
+    # in hand on SIGTERM if it can; past this grace period it is killed, and
+    # task_acks_late puts the game back on the queue for the new worker
+    # (DEPLOY_RENDER.md, "Deploying kills in-flight jobs"). Two minutes lets a
+    # short stage finish without holding a deploy for a whole game.
+    stop_grace_period: 120s
     # No POSE_* block here any more. It used to pin the light config
     # (yolov8n-pose @ 640, every 8th frame) because pose was the one model still
     # running locally and this box is CPU-only by design. CF-164 moved pose to
@@ -108,3 +188,7 @@ services:
     # setting POSE_MODEL to "" would NOT restore the default, it would pass an
     # empty weight name straight through to YOLO().
     restart: unless-stopped
+
+volumes:
+  caddy_data:
+  caddy_config:

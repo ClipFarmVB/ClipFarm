@@ -1,0 +1,25 @@
+# Front door for the AWS box (CF-685). Caddy terminates HTTPS with certificates
+# it obtains and renews itself, and is the only container with published ports.
+#
+# Hostnames come from the box's .env.docker, so staging (an sslip.io name) and
+# production (clipfarm.ca) run the same file:
+#   WEB_HOST  e.g. clipfarm.ca
+#   API_HOST  e.g. api.clipfarm.ca
+#
+# Caddy is the single proxy in front of the api, which is why the api runs with
+# RATE_LIMIT_TRUSTED_PROXY_HOPS=1, as it did behind Render's proxy: the client is
+# the last address Caddy appends to X-Forwarded-For. Add another proxy in front
+# (a CDN, say) and that number has to change with it.
+#
+# Video never passes through here: uploads go browser → R2 on presigned URLs and
+# clips are served from R2, so no request-body limits are needed.
+
+{$WEB_HOST} {
+	encode zstd gzip
+	reverse_proxy web:3000
+}
+
+{$API_HOST} {
+	encode zstd gzip
+	reverse_proxy api:8000
+}
