@@ -17,6 +17,12 @@ boto3==1.35.90
 
 # Job queue
 celery==5.4.0
+# Pinned because celery only bounds it (>=5.3.4,<6) and kombu 5.7.0's Redis
+# transport requires redis-py >= 6.1, so every fresh build after its release
+# paired it with redis==5.2.1 below and the worker died at startup with
+# VersionMismatch (CF-685, found building the AWS box). 5.5.4 verified
+# connecting with redis 5.2.1. Move this and redis together.
+kombu==5.5.4
 redis==5.2.1
 
 # Env / config
