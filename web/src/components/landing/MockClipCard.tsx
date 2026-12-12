@@ -18,12 +18,11 @@ import Image from "next/image";
  * it behind the front card is a deliberate edge rather than a half-hidden
  * percentage or the tail of a timestamp.
  *
- * `thumbSrc` puts a real frame behind the thumbnail (CF-687: the hero cards,
- * from Nelson's own game, not the sample game's footage). The gradient stays
+ * `thumbSrc` puts a real frame behind the thumbnail (CF-687: the hero and
+ * sample cards, from Nelson's own game, not the sample game's footage). The gradient stays
  * underneath as the placeholder while it loads and for cards with no frame.
  * A frame is 16:9 like the box, so `object-cover` crops nothing; the scrim
- * keeps the badges readable over a bright gym. A frame card draws no play
- * glyph: the action is mid-frame, and the glyph would cover the player.
+ * keeps the badges and play glyph readable over a bright gym.
  */
 export interface MockClip {
   action: string;
@@ -63,14 +62,12 @@ export function MockClipCard({
             {action}
           </span>
         </div>
-        {/* Play button — placeholder cards only; on a frame it would sit on the player */}
-        {!thumbSrc && (
-          <div className="flex h-[2.25em] w-[2.25em] items-center justify-center rounded-full bg-white/8 border border-white/12">
-            <svg className="ml-0.5 h-[0.875em] w-[0.875em] fill-white/50" viewBox="0 0 24 24" aria-hidden>
-              <path d="M8 5v14l11-7z" />
-            </svg>
-          </div>
-        )}
+        {/* Play button — darker on a frame, where white/8 would vanish into the gym */}
+        <div className={`relative flex h-[2.25em] w-[2.25em] items-center justify-center rounded-full border ${thumbSrc ? "bg-black/40 border-white/25 backdrop-blur-sm" : "bg-white/8 border-white/12"}`}>
+          <svg className={`ml-0.5 h-[0.875em] w-[0.875em] ${thumbSrc ? "fill-white/85" : "fill-white/50"}`} viewBox="0 0 24 24" aria-hidden>
+            <path d="M8 5v14l11-7z" />
+          </svg>
+        </div>
         {/* Duration */}
         <div className={`absolute bottom-2 right-2 rounded bg-black/60 px-1.5 py-0.5 text-[max(0.75rem,0.64em)] font-medium text-white/75 tabular-nums ${text}`}>
           {duration}
