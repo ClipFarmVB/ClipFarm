@@ -81,6 +81,9 @@ services:
         NEXT_PUBLIC_SENTRY_ENVIRONMENT: ${NEXT_PUBLIC_SENTRY_ENVIRONMENT:-production}
         NEXT_PUBLIC_SOCIAL_ENABLED: ${NEXT_PUBLIC_SOCIAL_ENABLED:-false}
         NEXT_PUBLIC_PUBLIC_POSTING_ENABLED: ${NEXT_PUBLIC_PUBLIC_POSTING_ENABLED:-false}
+        # The landing page's demo (web/src/lib/demoMedia.ts). Blank = the placeholder.
+        NEXT_PUBLIC_DEMO_VIDEO_URL: ${NEXT_PUBLIC_DEMO_VIDEO_URL:-}
+        NEXT_PUBLIC_DEMO_POSTER_URL: ${NEXT_PUBLIC_DEMO_POSTER_URL:-}
         SENTRY_RELEASE: ${GIT_SHA:-}
     # No env file at all. .env.docker holds the backend's secrets — the Supabase
     # service-role key, R2 and Modal credentials — and the web server needs none
