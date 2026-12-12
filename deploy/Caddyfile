@@ -23,3 +23,9 @@
 	encode zstd gzip
 	reverse_proxy api:8000
 }
+
+# www sends visitors to the bare domain, with their path. Caddy gets its own
+# certificate for the www name, so its DNS record must point here too.
+www.{$WEB_HOST} {
+	redir https://{$WEB_HOST}{uri} permanent
+}
