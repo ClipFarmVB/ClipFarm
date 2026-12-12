@@ -50,24 +50,27 @@ interface HeroClip extends MockClip {
   floatClass: string;
 }
 
+// Real frames from Nelson's own game (CF-687), cropped in on the action. Not
+// the sample game: that footage is someone else's VOD and stays off the
+// public pages.
 const HERO_CLIPS: HeroClip[] = [
   {
     action: "serve", confidence: 79, time: "02:11", duration: "0:08",
-    thumbFrom: "from-sky-950",
+    thumbFrom: "from-sky-950", thumbSrc: "/landing/hero-serve.jpg",
     dotClass: "bg-sky-400", confClass: "text-amber-500",
     pos: { position: "absolute", top: "18%", left: "13%", width: "84%", zIndex: 10 },
     floatClass: "float-c",
   },
   {
-    action: "dig", confidence: 87, time: "08:45", duration: "0:05",
-    thumbFrom: "from-emerald-950",
-    dotClass: "bg-emerald-400", confClass: "text-amber-500",
+    action: "block", confidence: 88, time: "21:07", duration: "0:07",
+    thumbFrom: "from-orange-950", thumbSrc: "/landing/hero-block.jpg",
+    dotClass: "bg-orange-400", confClass: "text-emerald-500",
     pos: { position: "absolute", top: "9%", left: "6.5%", width: "84%", zIndex: 20 },
     floatClass: "float-b",
   },
   {
     action: "spike", confidence: 94, time: "14:23", duration: "0:06",
-    thumbFrom: "from-red-950",
+    thumbFrom: "from-red-950", thumbSrc: "/landing/hero-spike.jpg",
     dotClass: "bg-red-400", confClass: "text-emerald-500",
     pos: { position: "absolute", top: 0, left: 0, width: "84%", zIndex: 30 },
     floatClass: "float-a",
