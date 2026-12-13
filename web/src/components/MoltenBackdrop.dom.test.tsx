@@ -10,7 +10,10 @@ import { MoltenBackdrop } from "./MoltenBackdrop";
 let host: HTMLDivElement;
 let root: Root;
 
+// jsdom does no layout, so give the layer a size to lay the cells out in.
 beforeEach(() => {
+  Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => 1200 });
+  Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, get: () => 2400 });
   host = document.createElement("div");
   document.body.appendChild(host);
   root = createRoot(host);
@@ -20,6 +23,8 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   host.remove();
+  delete (HTMLElement.prototype as { clientWidth?: number }).clientWidth;
+  delete (HTMLElement.prototype as { clientHeight?: number }).clientHeight;
 });
 
 describe("MoltenBackdrop", () => {
@@ -39,16 +44,14 @@ describe("MoltenBackdrop", () => {
     expect(layer.className).toContain("inset-0");
   });
 
-  it("is one continuous drawing of three bands, cropped to the page and never stretched", () => {
+  it("draws three bands of whole honeycomb cells on the .molten-hex grid", () => {
     const drawings = host.querySelectorAll("svg");
-
-    // One sweep for the whole page: no tiles, so no junctions.
     expect(drawings).toHaveLength(1);
     const svg = drawings[0];
-    expect(svg.getAttribute("preserveAspectRatio")).toBe("xMidYMid slice");
-    expect(svg.getAttribute("class")).toContain("h-full");
+    expect(svg.getAttribute("width")).toBe("1200");
+    expect(svg.getAttribute("height")).toBe("2400");
 
-    // Red, white and green, nested in that order, and nothing else.
+    // Red, white and green, in that order, and nothing else.
     const paths = Array.from(svg.querySelectorAll("path"));
     expect(paths.map((p) => p.getAttribute("class"))).toEqual([
       "molten-red",
@@ -56,21 +59,20 @@ describe("MoltenBackdrop", () => {
       "molten-green",
     ]);
 
-    // Each band runs the full height of the field, and the bands share their
-    // seams exactly: the white's left edge is the red's right edge reversed.
-    const [, , , height] = svg.getAttribute("viewBox")!.split(" ").map(Number);
-    const d = paths.map((p) => p.getAttribute("d")!);
-    for (const path of d) {
-      expect(path).toMatch(/^M\S+ 0 C/);
-      expect(path).toContain(` ${height} L`);
+    // Each band is nothing but cells, and each cell sits on the tile's grid:
+    // rows 13.5px apart from y = 9, centres 16px apart, odd rows shifted 8px.
+    const cell = /M(\d+(?:\.\d+)?) (\d+(?:\.\d+)?)l8 4\.5v9l-8 4\.5l-8-4\.5v-9z/g;
+    for (const p of paths) {
+      const d = p.getAttribute("d")!;
+      const cells = [...d.matchAll(cell)];
+      expect(cells.length).toBeGreaterThan(0);
+      expect(cells.map((m) => m[0]).join("")).toBe(d);
+      for (const [, x, top] of cells) {
+        // A cell starts at its top vertex, 9 above its centre (9 + 13.5r).
+        const row = Number(top) / 13.5;
+        expect(Number.isInteger(row)).toBe(true);
+        expect((Number(x) - (row % 2 ? 0 : 8)) % 16).toBe(0);
+      }
     }
-    const leftEdge = (path: string) => path.split(" L")[0].slice(1);
-    const rightEdge = (path: string) => path.split(" L")[1].replace(/ Z$/, "");
-    const reversed = (cubic: string) => {
-      const n = cubic.replace("C", "").split(" ");
-      return `${n[6]} ${n[7]} C${n[4]} ${n[5]} ${n[2]} ${n[3]} ${n[0]} ${n[1]}`;
-    };
-    expect(reversed(rightEdge(d[0]))).toBe(leftEdge(d[1]));
-    expect(reversed(rightEdge(d[1]))).toBe(leftEdge(d[2]));
   });
 });

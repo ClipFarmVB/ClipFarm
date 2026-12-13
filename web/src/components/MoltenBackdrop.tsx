@@ -1,3 +1,7 @@
+"use client";
+
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
+
 // The site background for the public pages (CF-679): the match ball's
 // signature swoosh — three long red, white and green bands in one gentle
 // S-sweep down the page — with a fine honeycomb texture embossed over it.
@@ -29,6 +33,13 @@
 //   so cream reads as a blush and a mint and near-black reads as wine and
 //   forest, and the content keeps its contrast on top of them.
 // - The honeycomb is a tiled 16x27 SVG, not an image; see `.molten-hex`.
+// - The colour snaps to the honeycomb (hex-swirl preview). Each band is drawn
+//   as the whole cells of the honeycomb whose centres fall inside it, on the
+//   same pixel grid as the `.molten-hex` tile, so every band edge runs along
+//   cell walls instead of cutting through cells. That grid is in CSS pixels
+//   from the layer's top-left, so the layer is measured and the cells are
+//   laid out in pixels; the S itself is still the 1000x1600 field framed with
+//   the `xMidYMid slice` rule, just applied by hand to each cell centre.
 //
 // The paths are hand-drawn Béziers, not traced from any ball. No marks or
 // text: the ball's artwork is Molten's trade dress and this only evokes it.
@@ -41,22 +52,40 @@
 // `.fade-up` root, so the only positioned ancestor is `<main>`.
 
 export function MoltenBackdrop() {
+  const ref = useRef<HTMLDivElement>(null);
+  const [size, setSize] = useState<{ w: number; h: number } | null>(null);
+
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const measure = () => {
+      const w = Math.round(el.clientWidth);
+      const h = Math.round(el.clientHeight);
+      setSize((s) => (s && s.w === w && s.h === h ? s : { w, h }));
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  const paths = useMemo(() => (size ? hexBands(size.w, size.h) : null), [size]);
+
   return (
     <div
+      ref={ref}
       aria-hidden
       data-testid="molten-backdrop"
       className="pointer-events-none absolute inset-0 -z-10 overflow-hidden"
     >
-      <svg
-        className="absolute inset-0 h-full w-full"
-        viewBox={`0 0 ${FIELD_W} ${FIELD_H}`}
-        preserveAspectRatio="xMidYMid slice"
-        fill="none"
-      >
-        <path className="molten-red" d={band(0)} />
-        <path className="molten-white" d={band(1)} />
-        <path className="molten-green" d={band(2)} />
-      </svg>
+      {paths && (
+        <svg className="absolute inset-0" width={size!.w} height={size!.h} fill="none">
+          <path className="molten-red" d={paths[0]} />
+          <path className="molten-white" d={paths[1]} />
+          <path className="molten-green" d={paths[2]} />
+        </svg>
+      )}
       <div className="molten-hex absolute inset-0" />
     </div>
   );
@@ -84,19 +113,59 @@ const BASE: [number, number][] = [
 const MID_SHIFT = 230;
 const END_SHIFT = 56;
 
-/** Edge i of 0..3 as the four points of its cubic. */
-function edge(i: number): [number, number][] {
-  const centred = i - 1.5;
-  return BASE.map(([x, y], k) => {
-    const shift = k === 0 || k === 3 ? END_SHIFT : MID_SHIFT;
-    return [x + centred * shift, y];
-  });
+// The honeycomb, matching `.molten-hex`: pointy-top cells of side 9 and
+// width 16, rows 13.5px apart, every other row shifted half a cell. Row r's
+// centres sit at y = 9 + 13.5r and x = 8 + 16c, less 8 on odd rows.
+const HEX_W = 16;
+const HEX_ROW = 13.5;
+/** One cell from its top vertex, clockwise, in relative commands. */
+const HEX = "l8 4.5v9l-8 4.5l-8-4.5v-9z";
+
+/** Base S at parameter t: [x, y] in field units. */
+function baseAt(t: number): [number, number] {
+  const u = 1 - t;
+  const w = [u * u * u, 3 * u * u * t, 3 * u * t * t, t * t * t];
+  return [
+    BASE.reduce((a, [x], k) => a + w[k] * x, 0),
+    BASE.reduce((a, [, y], k) => a + w[k] * y, 0),
+  ];
 }
 
-/** The band between edges i and i + 1: down edge i, up edge i + 1. */
-function band(i: number): string {
-  const [a0, a1, a2, a3] = edge(i);
-  const [b0, b1, b2, b3] = edge(i + 1);
-  const p = ([x, y]: [number, number]) => `${x} ${y}`;
-  return `M${p(a0)} C${p(a1)} ${p(a2)} ${p(a3)} L${p(b3)} C${p(b2)} ${p(b1)} ${p(b0)} Z`;
+/** Gap between neighbouring edges at parameter t (the band width there). */
+function shiftAt(t: number): number {
+  const u = 1 - t;
+  return (u * u * u + t * t * t) * END_SHIFT + (3 * u * u * t + 3 * u * t * t) * MID_SHIFT;
+}
+
+/** Which band (0..2) a field point is in, or -1. Every edge is the base S
+ *  moved sideways, so all four share y(t): find t for fy, then compare x. */
+function bandAt(fx: number, fy: number): number {
+  if (fy < 0 || fy > FIELD_H) return -1;
+  let lo = 0;
+  let hi = 1;
+  for (let n = 0; n < 24; n++) {
+    const mid = (lo + hi) / 2;
+    if (baseAt(mid)[1] < fy) lo = mid;
+    else hi = mid;
+  }
+  const t = (lo + hi) / 2;
+  const k = Math.floor((fx - baseAt(t)[0]) / shiftAt(t) + 2);
+  return k >= 0 && k <= 2 ? k : -1;
+}
+
+/** The three bands as honeycomb cells, for a w x h pixel layer. */
+function hexBands(w: number, h: number): [string, string, string] {
+  // `xMidYMid slice`: cover the layer, centred.
+  const s = Math.max(w / FIELD_W, h / FIELD_H);
+  const ox = (w - FIELD_W * s) / 2;
+  const oy = (h - FIELD_H * s) / 2;
+  const out: string[][] = [[], [], []];
+  for (let r = 0; 9 + HEX_ROW * (r - 1) < h; r++) {
+    const cy = 9 + HEX_ROW * r;
+    for (let cx = r % 2 ? 0 : 8; cx - 8 < w; cx += HEX_W) {
+      const b = bandAt((cx - ox) / s, (cy - oy) / s);
+      if (b >= 0) out[b].push(`M${cx} ${cy - 9}${HEX}`);
+    }
+  }
+  return [out[0].join(""), out[1].join(""), out[2].join("")];
 }
