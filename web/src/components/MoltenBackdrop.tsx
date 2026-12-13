@@ -1,3 +1,5 @@
+import { HexIntro } from "@/components/HexIntro";
+
 // The site background for the public pages (CF-679): the match ball's
 // signature swoosh — three long red, white and green bands in one gentle
 // S-sweep down the page — with a fine honeycomb texture embossed over it.
@@ -58,6 +60,7 @@ export function MoltenBackdrop() {
         <path className="molten-green" d={band(2)} />
       </svg>
       <div className="molten-hex absolute inset-0" />
+      <HexIntro />
     </div>
   );
 }

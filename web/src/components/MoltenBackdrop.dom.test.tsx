@@ -29,7 +29,10 @@ describe("MoltenBackdrop", () => {
     expect(layer.getAttribute("aria-hidden")).toBe("true");
     expect(layer.className).toContain("pointer-events-none");
     expect(layer.className).toContain("absolute");
-    expect(layer.textContent).toBe("");
+    // No visible text; the hex intro's inline script is code, not content.
+    const visible = layer.cloneNode(true) as Element;
+    visible.querySelectorAll("script").forEach((s) => s.remove());
+    expect(visible.textContent).toBe("");
   });
 
   it("scrolls with the page: fills its positioned parent rather than the viewport", () => {
