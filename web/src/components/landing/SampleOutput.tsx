@@ -4,10 +4,10 @@ import { MockClipCard, type MockClip } from "@/components/landing/MockClipCard";
  * The "what you get" grid on the landing page.
  *
  * Prop-driven so the page chooses the cards and the caption. `MockClip` holds
- * display fields and Tailwind classes but no thumbnail or video URL, so showing
- * real clips from the sample game (CF-220) will need that type to grow.
- * `label` says what the visitor is looking at — while the cards are mock-ups
- * it must say they are examples.
+ * display fields, Tailwind classes and an optional still frame (CF-687) but no
+ * video URL, so showing real clips from the sample game (CF-220) will need
+ * that type to grow. `label` says what the visitor is looking at — while the
+ * cards are mock-ups it must say they are examples.
  */
 export function SampleOutput({ clips, label }: { clips: MockClip[]; label: string }) {
   return (
