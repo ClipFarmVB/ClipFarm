@@ -175,9 +175,9 @@ conflating them produces the wrong answer.
 
    The obligation that *would* attach is **distribution**, not use: shipping a
    Docker image containing a GPL ffmpeg triggers GPLv2 §3's source offer. We
-   currently do not distribute one — Render builds from the repo
-   (`render.yaml:94`, `dockerfilePath`) and **no workflow pushes to any
-   registry** (verified: no `docker push`, no `ghcr.io`, no
+   currently do not distribute one — the production box builds its images
+   from the repo on the box itself (`scripts/deploy-box.sh`, CF-685), as Render
+   did before it, and **no workflow pushes to any registry** (verified: no `docker push`, no `ghcr.io`, no
    `docker/build-push-action` anywhere in `.github/workflows/`). If that ever
    changes, this becomes live, and Debian's published sources satisfy it.
 
@@ -189,7 +189,7 @@ conflating them produces the wrong answer.
    differs from a `docker push`, the question of whether a GPL ffmpeg ending up
    on third-party infrastructure is conveying does not.) Whether pushing an image to a third-party host you then run on is
    "conveying" is exactly the sort of question this document reasons about
-   elsewhere, and it is not answered here — the GitHub/Render sweep simply does
+   elsewhere, and it is not answered here — the GitHub/deploy sweep simply does
    not reach it. Flagged as uncovered, not as resolved. It is the same shape as
    the AGPL §13 question and points the same way: the source offer is
    satisfiable, since this repo is public and now carries a `LICENSE`.
@@ -219,7 +219,7 @@ distribution, which we do not do.
 | Package | Count | License | Note |
 |---|---|---|---|
 | `axe-core`, 2 × `lightningcss` core + 22 `lightningcss-<platform>` binaries | 25 | MPL-2.0 | Unmodified. No obligation. Both `lightningcss` 1.32.0 and 1.33.0 are present, the second nested under `vite`. |
-| `@img/sharp-libvips-<platform>` | 10 | LGPL-3.0-or-later | The libvips binary, shipped as a **separate optional dependency** of each `sharp-<platform>` package. `@img/sharp-libvips-linux-x64` 1.2.4 is the one that resolves on the platform Render builds. |
+| `@img/sharp-libvips-<platform>` | 10 | LGPL-3.0-or-later | The libvips binary, shipped as a **separate optional dependency** of each `sharp-<platform>` package. `@img/sharp-libvips-linux-x64` 1.2.4 is the one that resolves on the platform production builds on (the AWS box, linux-x64; Render before CF-685). |
 | `@img/sharp-win32-{x64,arm64,ia32}` | 3 | Apache-2.0 AND LGPL-3.0-or-later | The Windows builds **embed** libvips instead of depending on it — no `optionalDependencies` at all — which is why their declared license is the compound one and the libvips packages' is bare LGPL. |
 | `@img/sharp-wasm32` | 1 | Apache-2.0 AND LGPL-3.0-or-later AND MIT | Same embedding, plus MIT for the wasm glue. |
 

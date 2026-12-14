@@ -363,7 +363,7 @@ operator rewrites is the thing this section is forbidden from doing.
 
 ### Environment notes for this run
 
-- Render is **suspended** at $0/month. Starting it costs money.
+- Production is the AWS box (`DEPLOY_AWS.md`); Render is retired.
 - `claude-review.yml` is **disabled**, so nothing reviews PRs automatically.
 
 ---

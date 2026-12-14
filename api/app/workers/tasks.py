@@ -1710,10 +1710,12 @@ def process_game_task(self, game_id: str, raw_video_url: str, condense: bool = F
         # can disagree. `_ERROR_MESSAGE_MAX` is read off the model at import,
         # so a worker image carrying `Text` that starts before the api has run
         # the migration turns the CF-225 clamp off while the column is still
-        # varchar(1024). `clipfarm-worker` is a separate Render service with its
-        # own `autoDeploy: false` and no migration in its start path — only the
-        # api has a `preDeployCommand` — so worker-before-api is a deploy order
-        # someone can pick, not a hypothetical.
+        # varchar(1024). The worker has no migration in its start path — only
+        # the deploy's pre-deploy step migrates (scripts/predeploy-migrate.sh) —
+        # and when this was written it was a separate Render service deployed by
+        # hand, so worker-before-api was a deploy order someone could pick. The
+        # AWS box's deploy-box.sh migrates before starting either, but an image
+        # started any other way still can.
         try:
             sync_set_game_status(gid, "failed", error_message=str(exc))
             reported = True

@@ -130,11 +130,12 @@ services:
     depends_on: !override
       redis:
         condition: service_healthy
-    # Drop the dev worker's resource limits. The base file caps it at Render's
-    # `standard` box — 2 GB / 1 CPU / no swap — so a laptop can reproduce a
-    # production OOM (CF-241). This box is not that box: DEPLOY.md sizes it at
-    # 2-3 vCPU / 2-4 GB and runs redis, api and worker on it together, so
-    # inheriting those caps would hold the whole backend to one core.
+    # Drop the dev worker's resource limits. The base file caps it at the
+    # `standard` box it ran on at Render until CF-685 — 2 GB / 1 CPU / no swap —
+    # so a laptop can reproduce a production OOM (CF-241). This box is not that
+    # box: it is 2 vCPU / 8 GB running redis, api, worker, web and Caddy together
+    # (DEPLOY_AWS.md), so inheriting those caps would hold the whole backend to
+    # one core.
     #
     # `!reset` rather than a number, so this override does not become a second
     # place that has to be kept in step with anything. Unconstrained is also
@@ -179,7 +180,7 @@ services:
     # A deploy stops the worker mid-game. Celery's solo pool finishes the task
     # in hand on SIGTERM if it can; past this grace period it is killed, and
     # task_acks_late puts the game back on the queue for the new worker
-    # (DEPLOY_RENDER.md, "Deploying kills in-flight jobs"). Two minutes lets a
+    # (DEPLOY_AWS.md, "Deploying kills in-flight jobs"). Two minutes lets a
     # short stage finish without holding a deploy for a whole game.
     stop_grace_period: 120s
     # No POSE_* block here any more. It used to pin the light config

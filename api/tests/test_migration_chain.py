@@ -1,7 +1,7 @@
 """Every migration file must declare an id nobody else claims (CF-243).
 
-`alembic upgrade head` runs on the production deploy, as Render's
-`preDeployCommand` (DEPLOY_RENDER.md), and in the api container ahead of
+`alembic upgrade head` runs on the production deploy, as
+`scripts/predeploy-migrate.sh` (DEPLOY_AWS.md), and in the api container ahead of
 uvicorn — behind `&&`, and only when `DATABASE_URL` is local
 (`api/scripts/auto_migrate.py`, CF-189). So a broken revision graph is not a
 failed test. It is a failed deploy on one path and a container that never

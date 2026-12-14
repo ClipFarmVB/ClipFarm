@@ -24,7 +24,7 @@ first request.
 `r2-cors.json` is the policy as applied. It is tracked, not gitignored — the
 point of this directory is that a change to the bucket's config gets reviewed
 like any other change, and the file holds only web origins, which are already
-public in `DEPLOY_RENDER.md` and `api/app/config.py`. Nothing secret goes here.
+public in `DEPLOY_AWS.md` and `api/app/config.py`. Nothing secret goes here.
 
 > **Provenance:** last applied to the `clipfarm` bucket and verified
 > field-for-field against `npx wrangler@4 r2 bucket cors list clipfarm` on
@@ -61,17 +61,19 @@ not cover `https://www.clipfarm.ca` — but this bucket is the *last* hop in an
 upload, and a `www` visitor never gets here. They fail earlier, three times
 over:
 
-1. **DNS / Render** — only the apex is registered as a custom domain, so `www`
-   does not resolve to the app at all.
+1. **The edge** — production's Caddy answers `www` only to redirect it to the
+   apex (`deploy/Caddyfile`), so no page is ever served from a `www` origin.
+   (On Render, before CF-685, `www` was not a custom domain at all.)
 2. **The api's own CORS** — `main.py` hands `cors_origins_list` to Starlette,
    which exact-matches. With `CORS_ORIGINS` set to the apex, the `POST` that
    issues the presigned ticket is rejected before any R2 URL exists.
 3. **Supabase** — Site URL and the auth callback are single values, so sign-in
    from `www` breaks too.
 
-So `www` is handled **once, at the edge**: redirect `https://www.clipfarm.ca` →
-`https://clipfarm.ca` in Cloudflare, before any of those layers sees the
-request. Serving `www` as a real origin instead would mean maintaining it in all
+So `www` is handled **once, at the edge**: `https://www.clipfarm.ca` redirects
+to `https://clipfarm.ca` (in Caddy on the production box; it was a Cloudflare
+redirect rule while production ran on Render) before any of those layers sees
+the request. Serving `www` as a real origin instead would mean maintaining it in all
 four places, and forgetting any one of them produces a failure that presents as
 "uploads are broken for some people".
 

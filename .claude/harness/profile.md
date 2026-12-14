@@ -71,5 +71,6 @@ is short by that many tests; say so.
 - Alembic migrations collide in parallel: two with the same down-revision
   merge cleanly and leave two heads. `serial dirs` holds the directory whole.
 - `.env.docker` holds real credentials; never read or print it.
-- Render deploys are suspended; the `claude-review.yml` workflow is disabled.
+- Production is the AWS Lightsail box (`DEPLOY_AWS.md`); Render is retired
+  (CF-694). The `claude-review.yml` workflow is disabled.
 - The pre-commit hook is opt-in (`git config core.hooksPath .hooks`).

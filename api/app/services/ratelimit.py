@@ -65,7 +65,8 @@ point at the same database (db 0), so the limiter shares a keyspace with the
 broker.
 
 That prefix prevents a name collision and not a memory one, which is worth
-stating because Render's instance is ``noeviction``: filling it makes broker
+stating because production's redis is ``noeviction`` (the redis:7 default, as
+Render's instance was before CF-685): filling it makes broker
 writes fail, so an attack on the read surface could stop job processing.
 Two things bound it. Every key carries a one-window TTL, so steady-state
 cardinality is distinct callers per minute per policy rather than anything
@@ -77,7 +78,8 @@ instance.
 **``EXPIRE ... NX`` needs Redis 7.0 or newer.** Against 6.x the queued command
 is rejected, ``execute()`` raises, and the limiter then fails open permanently
 with one log line a minute — quiet, and indistinguishable from Redis being
-fine. Render's keyvalue is 7.x; DEPLOY.md says so for the VPS path.
+fine. The compose stack pins ``redis:7-alpine`` (docker-compose.yml), which is
+what the production box runs; DEPLOY.md says so for the VPS path.
 """
 # DELIBERATELY NO `from __future__ import annotations`.
 #

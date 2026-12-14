@@ -174,8 +174,8 @@ async def health(response: Response):
 
 @app.get("/healthz")
 async def liveness():
-    """Shallow liveness probe for the platform health check (Render's
-    healthCheckPath). Always 200 while the process is up — it deliberately does
+    """Shallow liveness probe for a platform health check (it was Render's
+    healthCheckPath until CF-685). Always 200 while the process is up — it deliberately does
     NOT touch Postgres or Redis, so a transient dependency blip never cycles a
     healthy API instance or blocks a deploy."""
     return {"status": "ok"}

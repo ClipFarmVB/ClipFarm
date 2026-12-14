@@ -204,10 +204,10 @@ prevent, so it is stated rather than implied.
   objects with no row referencing them and nothing that will ever reclaim them —
   footage outliving the user's deletion of it.
 - Third parties. Supabase (auth + database), Cloudflare R2 (object storage),
-  Render (runs the api, the worker, the web app and the Redis key-value
-  store, per `render.yaml`), **Google Fonts** (the root layout loads its
-  stylesheet from `fonts.googleapis.com` on every page, so each visitor's
-  browser contacts Google), **Modal** and **Sentry** (errors from the api, the
+  AWS (one Lightsail instance runs the api, the worker, the web app and Redis,
+  per `DEPLOY_AWS.md`; Render did until CF-685), **Google Fonts** (the root
+  layout loads its stylesheet from `fonts.googleapis.com` on every page, so each
+  visitor's browser contacts Google), **Modal** and **Sentry** (errors from the api, the
   worker and the browser; performance tracing is off unless a sample rate is
   set, since `sentry_traces_sample_rate` and the web's
   `SENTRY_TRACES_SAMPLE_RATE` variables default to 0) all process this data.

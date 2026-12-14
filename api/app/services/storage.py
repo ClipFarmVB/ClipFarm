@@ -76,9 +76,9 @@ def _client():
     **Not fork-safe, and that matters for CF-65b.** botocore clients are
     thread-safe but not fork-safe: a client built before a fork is inherited by
     every child, and its connection pool is then shared across processes. That
-    is harmless today only because both celery entry points pin `--pool=solo`
-    (`scripts/render-start-worker.sh`, `docker-compose.yml`) — and that script's
-    own comment says prefork concurrency is CF-65b. Whoever makes that switch
+    is harmless today only because the worker's celery command pins
+    `--pool=solo` (`docker-compose.yml`, which the production box runs too) —
+    and prefork concurrency is CF-65b. Whoever makes that switch
     has to construct the client *after* the fork (a `worker_process_init` hook
     calling `_client.cache_clear()` is the usual shape), because the symptom
     otherwise is intermittent connection errors that will not look like this

@@ -4,10 +4,10 @@
 # Runs ON the box, from a release directory that scripts/ship-to-box.sh unpacked:
 #   ~/clipfarm/releases/<sha>/scripts/deploy-box.sh <sha>
 #
-# Order matters and mirrors what Render did: build every image first, so a
-# broken build leaves the running site alone; then migrate; then swap the
-# containers. Migrating before the new code starts is what Render's
-# preDeployCommand guaranteed.
+# Order matters: build every image first, so a broken build leaves the running
+# site alone; then migrate (scripts/predeploy-migrate.sh); then swap the
+# containers. Migrating before the new code starts is the guarantee Render's
+# preDeployCommand gave while production ran there, until CF-685.
 set -euo pipefail
 
 SHA="${1:?usage: deploy-box.sh <git-sha>}"
@@ -25,7 +25,7 @@ C=(docker compose --env-file .env.docker -f docker-compose.yml -f docker-compose
 "${C[@]}" build api worker web
 
 "${C[@]}" up -d --wait redis
-"${C[@]}" run --rm --no-deps api /app/scripts/render-predeploy-api.sh
+"${C[@]}" run --rm --no-deps api /app/scripts/predeploy-migrate.sh
 
 "${C[@]}" up -d --remove-orphans caddy web api worker redis
 "${C[@]}" ps --format 'table {{.Service}}\t{{.Status}}'

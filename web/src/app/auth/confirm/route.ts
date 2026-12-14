@@ -14,7 +14,7 @@ import { AUTH_ERROR_PARAM, type AuthErrorCode } from "@/lib/authError";
  * to land on.
  *
  * Inert until the Supabase "Confirm signup" template emits a link at this
- * route; see DEPLOY_RENDER.md.
+ * route; see DEPLOY_AWS.md.
  */
 
 /** Where a confirmed link lands. Not caller-supplied — see `lib/redirect.ts`. */

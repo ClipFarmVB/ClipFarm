@@ -2,7 +2,8 @@
 #
 # Dockerfile.web is the dev image: it runs `next dev` against a bind-mounted
 # tree. This one builds once and runs `next start`, for the AWS box
-# (docker-compose.prod.yml), the way Render's buildCommand/startCommand did.
+# (docker-compose.prod.yml), the way Render's buildCommand/startCommand did
+# until CF-685.
 #
 # NEXT_PUBLIC_* values are inlined into the client bundle at BUILD time, so they
 # arrive as build args, not runtime env. Changing one means rebuilding the image,

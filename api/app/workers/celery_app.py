@@ -43,8 +43,9 @@ celery_app.conf.update(
     # dead worker's connection drops, so the requeued copy acquires it and runs.
     # (Under the old Redis TTL lock the requeued copy hit a still-held lock and
     # no-opped, stranding the game in "processing" — which is why #149 proposed
-    # a reaper. That matters most on Render (#98), where every deploy
-    # hard-kills in-flight jobs.)
+    # a reaper. That mattered most on Render (#98), where every deploy
+    # hard-killed in-flight jobs; on the AWS box a deploy kills the worker
+    # after its stop_grace_period — DEPLOY_AWS.md.)
     task_acks_late=True,
     task_reject_on_worker_lost=True,
     # Redis default is 3600s: a task longer than that is redelivered while it's
@@ -56,7 +57,8 @@ celery_app.conf.update(
     # Nothing reads them: progress and terminal state are polled from Postgres
     # (Game.status), and there is no AsyncResult/.get() anywhere in api/. Storing
     # them is pure write amplification — and in production the broker and result
-    # backend are the SAME Render Key Value instance (#98), so unread results
+    # backend share one redis instance (one Render Key Value instance when this
+    # was written, #98; one redis container on the AWS box now), so unread results
     # accumulate in the store whose fullness `noeviction` is meant to surface
     # loudly. Dropping them removes that failure mode instead of managing it.
     #
