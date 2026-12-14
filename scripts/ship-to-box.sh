@@ -3,6 +3,9 @@
 #
 #   BOX_HOST=ubuntu@<box ip> scripts/ship-to-box.sh [git-ref]     # default origin/main
 #
+# It refuses while the worker has a game in flight (CF-692, deploy-box.sh).
+# DEPLOY_WAIT=1 waits for the game to finish; DEPLOY_FORCE=1 deploys over it.
+#
 # The box holds no GitHub credentials. The commit travels as a `git archive`
 # over SSH into ~/clipfarm/releases/<sha>, is built and started there by
 # scripts/deploy-box.sh, and only then does ~/clipfarm/current move to it. A
@@ -30,8 +33,13 @@ git archive --format=tar "$SHA" | "${SSH[@]}" "set -e
   ln -sfn ~/clipfarm/shared/.env.docker \"\$R/.env.docker\"
   chmod +x \"\$R\"/scripts/*.sh"
 
+# Only ever "1" or empty, so nothing from the local environment lands in the
+# remote command line as anything but a flag.
+WAIT=""; [ "${DEPLOY_WAIT:-}" = 1 ] && WAIT=1
+FORCE=""; [ "${DEPLOY_FORCE:-}" = 1 ] && FORCE=1
+
 "${SSH[@]}" "set -e
-  ~/clipfarm/releases/$SHA/scripts/deploy-box.sh $SHA
+  DEPLOY_WAIT=$WAIT DEPLOY_FORCE=$FORCE ~/clipfarm/releases/$SHA/scripts/deploy-box.sh $SHA
   ln -sfn ~/clipfarm/releases/$SHA ~/clipfarm/current
   cd ~/clipfarm/releases && ls -1t | tail -n +6 | xargs -r rm -rf
   echo \"current -> $SHA\""
