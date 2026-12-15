@@ -45,9 +45,9 @@ RUN pip install --upgrade pip \
 # Every model now runs on Modal: ball tracking on `clipfarm-ball-tracking`
 # (CF-11), pose on `clipfarm-pose` (CF-164). With both offloaded, torch,
 # torchvision, ultralytics, transformers and Roboflow `inference` all leave —
-# which is what lets the Render worker drop from `standard` (2 GB) to `starter`
-# (512 MB). What remains is ffmpeg (clip cutting), opencv + numpy (frame and
-# signal work) and boto3.
+# which is what let the Render worker drop from `standard` (2 GB) to `starter`
+# (512 MB) at the time (production ran there until CF-685). What remains is
+# ffmpeg (clip cutting), opencv + numpy (frame and signal work) and boto3.
 #
 # The pipeline still *imports* those packages, always lazily and always behind
 # a guard: without them the local fallbacks degrade rather than crash (pose
@@ -66,10 +66,11 @@ RUN pip install --upgrade pip \
 COPY api /app/api
 COPY ml /app/ml
 
-# Render start commands (CF-170). chmod here rather than trusting the mode in
-# git: the repo is worked on from Windows, where the executable bit does not
-# survive, and a non-executable start script fails the deploy with a "not
-# found" that points at the wrong thing.
+# Deploy scripts — scripts/predeploy-migrate.sh is what deploy-box.sh runs in a
+# one-off api container to migrate (DEPLOY_AWS.md). chmod here rather than
+# trusting the mode in git: the repo is worked on from Windows, where the
+# executable bit does not survive, and a non-executable script fails the deploy
+# with a "not found" that points at the wrong thing (CF-170).
 COPY scripts /app/scripts
 RUN chmod +x /app/scripts/*.sh
 

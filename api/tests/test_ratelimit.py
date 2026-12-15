@@ -262,7 +262,8 @@ def test_a_spoofed_forwarded_header_is_ignored_when_no_hop_is_trusted(monkeypatc
 
 
 def test_one_trusted_hop_reads_the_forwarded_client(monkeypatch):
-    # Render. Each proxy appends the address it received the connection from,
+    # Caddy on the production box (Render's router before CF-685). Each proxy
+    # appends the address it received the connection from,
     # and the last proxy's own address is the peer rather than a header entry —
     # so with exactly one trusted hop the client is the last entry.
     monkeypatch.setattr(settings, "rate_limit_trusted_proxy_hops", 1)
@@ -330,11 +331,12 @@ def test_behind_a_proxy_an_unconfigured_hop_count_puts_everyone_in_one_bucket(mo
     """The regression `rate_limit_trusted_proxy_hops` exists to prevent.
 
     uvicorn only rewrites `request.client` from X-Forwarded-For when the peer
-    is in --forwarded-allow-ips (default 127.0.0.1), and
-    scripts/render-start-api.sh passes no override — so in production the peer
-    is Render's router for every request. Left at 0, two different clients hash
-    to the same bucket, which is strictly worse than no limiter and shows no
-    local symptom. render.yaml sets it to 1; test_config.py holds it there.
+    is in --forwarded-allow-ips (default 127.0.0.1), and the api's start
+    command passes no override — so in production the peer is Caddy for every
+    request (Render's router before CF-685). Left at 0, two different clients
+    hash to the same bucket, which is strictly worse than no limiter and shows
+    no local symptom. deploy/env.box.example sets it to 1; test_config.py holds
+    it there.
     """
     monkeypatch.setattr(settings, "rate_limit_trusted_proxy_hops", 0)
     alice = FakeRequest(peer="10.0.0.1", forwarded="203.0.113.7")

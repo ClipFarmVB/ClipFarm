@@ -1205,21 +1205,22 @@ def _image_installs_ml_runtime() -> bool:
     return any(pkg in installed for pkg in ML_RUNTIME_PACKAGES)
 
 
-def test_worker_plan_matches_a_torchless_image():
-    """`starter` is 512 MB. It is affordable only because no model ships in the
-    image; a torch import there OOMs the box. The two are one decision, so pin
-    them together rather than discovering the mismatch on a production deploy.
+def test_worker_image_stays_torchless():
+    """No ML runtime in the worker image, by any route (CF-164).
+
+    This was conditional on Render's worker plan — `starter` (512 MB) was
+    affordable only because no model shipped in the image, and a torch import
+    there OOMed the box. That plan went with `render.yaml` (CF-694), and every
+    size chosen since — the dev worker's 2 GB profile, the AWS box's shared
+    8 GB (CF-685) — still assumes the image carries no model. Re-adding one is a
+    sizing decision to make on purpose, in the same change as this test, not a
+    dependency bump.
     """
-    yaml = pytest.importorskip("yaml")
-
-    render = yaml.safe_load((REPO_ROOT / "render.yaml").read_text(encoding="utf-8"))
-    worker = next(s for s in render["services"] if s["name"] == "clipfarm-worker")
-
-    if worker["plan"] == "starter":
-        assert not _image_installs_ml_runtime(), (
-            "Dockerfile.api installs an ML runtime again — put the worker back "
-            "on `standard` in the same change (render.yaml)"
-        )
+    assert not _image_installs_ml_runtime(), (
+        "Dockerfile.api installs an ML runtime again — every model runs on Modal "
+        "(CF-164); if one must run locally again, re-size the worker in the same "
+        "change and update this test with the reason"
+    )
 
 
 def test_invariant_detects_an_ml_runtime_hidden_behind_a_requirements_file():
@@ -2228,33 +2229,10 @@ def _load_compose(path: Path):
     return yaml.load(path.read_text(encoding="utf-8"), Loader=ComposeLoader)
 
 
-def test_worker_never_ships_permission_to_fabricate_clips_on_render():
-    """Neither switch may be enabled on the deployed worker, and DEBUG is pinned
-    rather than merely left unset: the worker inherits `clipfarm-shared`, so a
-    flag added there for the api arrives on the process that writes to the
-    database."""
-    yaml = pytest.importorskip("yaml")
-
-    render = yaml.safe_load((REPO_ROOT / "render.yaml").read_text(encoding="utf-8"))
-    worker = next(s for s in render["services"] if s["name"] == "clipfarm-worker")
-    env = {e["key"]: e.get("value") for e in worker["envVars"] if "key" in e}
-
-    assert env.get("DEBUG") == "false", "worker must pin DEBUG, not inherit it"
-    assert str(env.get("ALLOW_STUB_DETECTIONS", "false")).lower() == "false"
-
-    # And the shared group must not define either one, since both services read it.
-    shared = next(
-        g for g in render["envVarGroups"] if g["name"] == "clipfarm-shared"
-    )
-    shared_keys = {e["key"] for e in shared["envVars"]}
-    assert not shared_keys & {"DEBUG", "ALLOW_STUB_DETECTIONS"}, (
-        "these are per-service decisions — defining them in the shared group "
-        "applies them to the worker too"
-    )
-
-
 def test_worker_never_ships_permission_to_fabricate_clips_on_the_vps():
-    """Same invariant, the other deploy path — and a sharper version of it.
+    """Neither switch may be enabled on the deployed worker — the production box
+    (CF-685) and the self-hosted VPS both run this overlay. (Render's worker had
+    the same check against `render.yaml` until CF-694 removed it.)
 
     On that box api and worker share a single `.env.docker`, so a flag set to
     troubleshoot the api reaches the worker directly, with no env group in
@@ -2530,11 +2508,14 @@ def test_the_scan_result_passes_straight_through(monkeypatch):
 
 def test_worker_has_no_model_cache_disk():
     """No weights are downloaded in the worker any more, so the disk that
-    pinned them is gone — and with it the single-instance constraint a Render
-    disk imposes (CF-65)."""
-    yaml = pytest.importorskip("yaml")
+    pinned them is gone (on Render, with it went the single-instance constraint
+    a disk imposed, CF-65). On the production box the equivalent is a volume:
+    the overlay must mount none on the worker, or the dev file's mounts — source
+    bind-mounts included — would follow it into production."""
+    compose = _load_compose(REPO_ROOT / "docker-compose.prod.yml")
+    worker = compose["services"]["worker"]
 
-    render = yaml.safe_load((REPO_ROOT / "render.yaml").read_text(encoding="utf-8"))
-    worker = next(s for s in render["services"] if s["name"] == "clipfarm-worker")
-
-    assert "disk" not in worker
+    assert "volumes" in worker and worker["volumes"] == [], (
+        "docker-compose.prod.yml must clear the worker's volumes (`!override []`) "
+        "— the base file's bind-mounts and any cache volume would otherwise merge in"
+    )

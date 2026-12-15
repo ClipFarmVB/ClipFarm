@@ -165,8 +165,9 @@ separate motion pass.
   passwords. The Next.js proxy (formerly middleware) guards routes server-side.
 - **Migrations:** Alembic. The api container's start command applies them automatically
   *only against a local database* (`scripts/auto_migrate.py`, CF-189); a shared or
-  production target is migrated deliberately instead — Render's `preDeployCommand`, or
-  a person running `alembic upgrade head` once. Destructive drops use `IF EXISTS`
+  production target is migrated deliberately instead — `scripts/predeploy-migrate.sh`,
+  which `scripts/deploy-box.sh` runs once per production deploy (Render's
+  `preDeployCommand` until CF-685), or a person running `alembic upgrade head` once. Destructive drops use `IF EXISTS`
   because dev databases drift (008 hit a missing index that 005 claimed to create).
 
 ## Operational decisions
@@ -179,7 +180,8 @@ separate motion pass.
   (`yolov8s-pose` @ 1280) that a 2 GB CPU box could not afford — the image was
   sized by its heaviest import, not its workload. It briefly bought a `starter`
   (512 MB) Render worker too, but CF-240 put that back to `standard` (2 GB):
-  what sizes this box now is `libx264` during cutting, not an import.
+  what sizes the worker now is `libx264` during cutting, not an import. (Since
+  CF-685 it runs uncapped on the AWS box instead — `DEPLOY_AWS.md`.)
 
   It also removes two long-standing build hazards along with the packages that
   caused them, both worth remembering if an ML dependency is ever added back:
