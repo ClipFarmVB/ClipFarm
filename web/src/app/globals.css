@@ -395,7 +395,10 @@ input[type="range"]::-webkit-slider-thumb:hover {
    by layout.tsx on a full load and by HexIntro itself). */
 .hex-intro {
   width: 100%;
+  /* The small viewport, to match the innerHeight the script sizes the bitmap
+     to: 100vh is the large one on mobile, which would stretch the holes. */
   height: 100vh;
+  height: 100svh;
   max-height: 100%;
   background: var(--cf-bg);
   animation: hex-intro-out 0.3s ease-out 3s forwards;
