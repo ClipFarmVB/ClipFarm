@@ -94,9 +94,12 @@ commit; re-enable it from the same page.
 at 08:00 UTC and keeps the last seven (Lightsail console → the instance →
 Snapshots). A snapshot holds the whole disk, including `.env.docker`, Redis and
 Caddy's certificates. To restore, create a new instance from a snapshot (same
-bundle or larger), move the static IP `clipfarm-prod-ip` to it, and check
-`docker compose ps` — the containers start on boot. DNS does not change because
-the IP does not.
+bundle or larger), move the static IP `clipfarm-prod-ip` to it, and re-apply the
+firewall: rules belong to the instance, not the snapshot, so the new one starts
+with Lightsail's defaults (22 open to everyone, no 443). Set 80, 443 and 22 from
+your IP as described at the top of this file. Then check `$C ps` (see "Operating
+it") — the containers start on boot. DNS does not change because the IP does
+not.
 
 ## Hostnames and HTTPS
 
