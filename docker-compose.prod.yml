@@ -177,10 +177,10 @@ services:
       # reads the same credentials and fails just as quietly without them.
       ENVIRONMENT: production
       SENTRY_RELEASE: ${GIT_SHA:-}
-    # A deploy stops the worker mid-game. Celery's solo pool finishes the task
+    # A forced deploy stops the worker mid-game (CF-692). Celery's solo pool finishes the task
     # in hand on SIGTERM if it can; past this grace period it is killed, and
     # task_acks_late puts the game back on the queue for the new worker
-    # (DEPLOY_AWS.md, "Deploying kills in-flight jobs"). Two minutes lets a
+    # (DEPLOY_AWS.md, "Forced deploys kill in-flight jobs"). Two minutes lets a
     # short stage finish without holding a deploy for a whole game.
     stop_grace_period: 120s
     # No POSE_* block here any more. It used to pin the light config

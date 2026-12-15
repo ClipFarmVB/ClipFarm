@@ -51,18 +51,27 @@ credentials), then `scripts/deploy-box.sh` on the box builds every image,
 runs `alembic upgrade head`, and only then replaces the containers. A failed
 build or migration leaves the running site untouched.
 
-**Deploying stops the worker mid-game.** It gets two minutes to finish; after
-that the game is requeued and reprocessed (`task_acks_late`). Avoid deploying
-during an upload you care about — see "Deploying kills in-flight jobs" below for
-how the recovery works and how long it takes.
+**A deploy will not restart the worker under a game** (CF-692). If one is in
+flight, `deploy-box.sh` refuses — before building, and again just before it
+swaps the containers — and says how many tasks are running. Then:
+
+```bash
+DEPLOY_WAIT=1 BOX_HOST=ubuntu@<box ip> scripts/ship-to-box.sh    # wait for the game, then deploy
+DEPLOY_FORCE=1 BOX_HOST=ubuntu@<box ip> scripts/ship-to-box.sh   # deploy over it
+```
+
+Forcing is safe for the data but slow for the user: the worker gets two
+minutes to finish, then the game waits out Redis's visibility timeout (two
+hours at least) before it is reprocessed (`task_acks_late`) — see "Forced
+deploys kill in-flight jobs" below.
 
 **`NEXT_PUBLIC_*` changes need a deploy**, not a restart — they are compiled
 into the web bundle.
 
-### Deploying kills in-flight jobs (and they recover)
+### Forced deploys kill in-flight jobs (and they recover)
 
-A deploy replaces the worker container, and past its two-minute
-`stop_grace_period` (docker-compose.prod.yml) the running task is killed. Two
+A forced deploy (`DEPLOY_FORCE=1`) replaces the worker container, and past its
+two-minute `stop_grace_period` (docker-compose.prod.yml) the running task is killed. Two
 changes make that survivable rather than something to schedule around:
 
 - **CF-65a** — `task_acks_late` + `task_reject_on_worker_lost` mean a killed
@@ -71,7 +80,7 @@ changes make that survivable rather than something to schedule around:
   held on its own connection. The kill closes that connection, Postgres drops
   the lock, and the requeued copy acquires it and runs.
 
-What a deploy still costs is **the work in flight**: a requeued game restarts
+What forcing still costs is **the work in flight**: a requeued game restarts
 from the beginning, not from where it was killed. So deploying while a long
 match is processing is wasteful, not dangerous.
 
