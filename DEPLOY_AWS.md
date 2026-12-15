@@ -29,7 +29,7 @@ set, so pass all three rules.
 ## Layout on the box
 
 ```
-~/clipfarm/shared/.env.docker     secrets and settings — the only copy; chmod 600
+~/clipfarm/shared/.env.docker     secrets and settings — the only copy on the box; chmod 600
 ~/clipfarm/releases/<sha>/        one unpacked commit per deploy (five kept)
 ~/clipfarm/current -> releases/<sha>
 ```
@@ -68,11 +68,18 @@ deploys kill in-flight jobs" below.
 **`NEXT_PUBLIC_*` changes need a deploy**, not a restart — they are compiled
 into the web bundle.
 
+**Nothing deploys on merge.** Merging to `main` does not ship; running
+`ship-to-box.sh` does. That is deliberate: every deploy runs
+`alembic upgrade head` against the production database, and a human starting
+it is the gate in place of a staging environment, which does not exist yet
+(**CF-152**).
+
 ### Forced deploys kill in-flight jobs (and they recover)
 
 A forced deploy (`DEPLOY_FORCE=1`) replaces the worker container, and past its
-two-minute `stop_grace_period` (docker-compose.prod.yml) the running task is killed. Two
-changes make that survivable rather than something to schedule around:
+two-minute `stop_grace_period` (docker-compose.prod.yml) the running task is
+killed. Two changes make that survivable rather than something to schedule
+around:
 
 - **CF-65a** — `task_acks_late` + `task_reject_on_worker_lost` mean a killed
   task is requeued instead of lost.
@@ -118,12 +125,6 @@ Supabase's own (`tcp_keepalives_idle` = 1800s, so tens of minutes).
 > ```sql
 > SELECT id, title FROM games WHERE status = 'queued' AND error_message IS NOT NULL;
 > ```
-
-**Nothing deploys on merge.** Merging to `main` does not ship; running
-`ship-to-box.sh` does. That is deliberate: every deploy runs
-`alembic upgrade head` against the production database, and a human starting
-it is the gate in place of a staging environment, which does not exist yet
-(**CF-152**).
 
 ## Settings and secrets
 
