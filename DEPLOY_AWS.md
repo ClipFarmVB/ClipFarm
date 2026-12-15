@@ -49,9 +49,18 @@ credentials), then `scripts/deploy-box.sh` on the box builds every image,
 runs `alembic upgrade head`, and only then replaces the containers. A failed
 build or migration leaves the running site untouched.
 
-**Deploying stops the worker mid-game.** It gets two minutes to finish; after
-that the game is requeued and reprocessed (`task_acks_late`). Avoid deploying
-during an upload you care about.
+**A deploy will not restart the worker under a game** (CF-692). If one is in
+flight, `deploy-box.sh` refuses — before building, and again just before it
+swaps the containers — and says how many tasks are running. Then:
+
+```bash
+DEPLOY_WAIT=1 BOX_HOST=ubuntu@<box ip> scripts/ship-to-box.sh    # wait for the game, then deploy
+DEPLOY_FORCE=1 BOX_HOST=ubuntu@<box ip> scripts/ship-to-box.sh   # deploy over it
+```
+
+Forcing is safe for the data but slow for the user: the worker gets two
+minutes to finish, then the game waits out Redis's visibility timeout (up to
+two hours) before it is reprocessed (`task_acks_late`).
 
 **`NEXT_PUBLIC_*` changes need a deploy**, not a restart — they are compiled
 into the web bundle.
