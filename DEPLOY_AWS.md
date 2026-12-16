@@ -90,6 +90,26 @@ autoscaling and no second box: if the instance is lost, a new one is set up from
 this file and the shared `.env.docker` (keep a copy somewhere safe — it is the
 one thing on the box that cannot be rebuilt from the repo).
 
+## Uptime and snapshots
+
+**Uptime** (CF-693): `.github/workflows/uptime.yml` probes `https://clipfarm.ca/`
+and `https://api.clipfarm.ca/health` every five minutes from GitHub. A failure
+opens one GitHub issue labelled `outage`, which emails the repo's watchers; the
+first passing check closes it. Run it by hand from the Actions tab
+("Uptime" → "Run workflow"). GitHub pauses the schedule after 60 days without a
+commit; re-enable it from the same page.
+
+**Snapshots** (CF-693): Lightsail takes a snapshot of `clipfarm-prod-1` every day
+at 08:00 UTC and keeps the last seven (Lightsail console → the instance →
+Snapshots). A snapshot holds the whole disk, including `.env.docker`, Redis and
+Caddy's certificates. To restore, create a new instance from a snapshot (same
+bundle or larger), move the static IP `clipfarm-prod-ip` to it, and re-apply the
+firewall: rules belong to the instance, not the snapshot, so the new one starts
+with Lightsail's defaults (22 open to everyone, no 443). Set 80, 443 and 22 from
+your IP as described at the top of this file. Then check `$C ps` (see "Operating
+it") — the containers start on boot. DNS does not change because the IP does
+not.
+
 ## Hostnames and HTTPS
 
 Caddy (`deploy/Caddyfile`) serves `WEB_HOST` and `API_HOST` from `.env.docker`
