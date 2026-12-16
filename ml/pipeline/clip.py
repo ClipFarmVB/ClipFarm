@@ -20,13 +20,22 @@ logger = logging.getLogger(__name__)
 # production run (CF-224). Every encode and decode below pins the count.
 #
 # Callers pass the deployed value (api Settings.ffmpeg_threads), since the right
-# number depends on the instance plan. Production runs 1 on a whole CPU
-# (`standard`, CF-240) — that 1 was measured at 0.5 CPU under CF-224 and carried
-# over unchanged when the plan grew, so it is a known-safe value rather than a
-# tuned one; CF-223 re-measures it at the new size. This is the fallback for a
+# number depends on the machine. Production (the 2-vCPU AWS box, CF-685) pins 4
+# in docker-compose.prod.yml; CF-691 measured 4 and 2 as identical there, since
+# x264 at 1080p60 saturates both cores either way. This is the fallback for a
 # bare pipeline call: low enough for any container, since the whole failure mode
 # is a default sized by the wrong machine.
 DEFAULT_THREADS = 2
+
+# The x264 speed/size preset for every encode below (CF-691). Encoding is what
+# processing time is made of on a CPU worker: on the 2-vCPU production box a
+# 31-min 1080p60 game spent 32 min cutting 42 clips and 43 min condensing at
+# "fast". Measured there on a 20 s slice at crf 23: "fast" 62.7 s (0.32x
+# realtime, 7.8 MB), "veryfast" 32.5 s (0.62x, 6.1 MB) — half the time and a
+# smaller file — while "superfast" gains little more and nearly doubles the
+# size. Thread count made no difference (4 vs 2: 62.7 vs 62.0 s). The full
+# table is on CF-691.
+X264_PRESET = "veryfast"
 
 
 def _bounded(threads: int) -> int:
@@ -100,7 +109,7 @@ def generate_clips(
                 .output(
                     str(clip_path),
                     vcodec="libx264",
-                    preset="fast",
+                    preset=X264_PRESET,
                     crf=23,
                     acodec="aac",
                     movflags="+faststart",
@@ -190,7 +199,7 @@ def generate_condensed_video(
                 .output(
                     str(part_path),
                     vcodec="libx264",
-                    preset="fast",
+                    preset=X264_PRESET,
                     crf=23,
                     acodec="aac",
                     # Copy-concat needs identical streams across parts: pin the
@@ -278,7 +287,7 @@ def recut_single(
         .output(
             str(clip_path),
             vcodec="libx264",
-            preset="fast",
+            preset=X264_PRESET,
             crf=23,
             acodec="aac",
             movflags="+faststart",
