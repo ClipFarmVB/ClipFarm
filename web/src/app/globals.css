@@ -388,6 +388,24 @@ input[type="range"]::-webkit-slider-thumb:hover {
   background-size: 16px 27px;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='27' viewBox='0 0 16 27'%3E%3Cpath d='M8 1L16 5.5V14.5L8 19L0 14.5V5.5ZM8 19V28' fill='none' stroke='rgba(255,255,255,0.5)' stroke-width='1'/%3E%3Cpath d='M8 0L16 4.5V13.5L8 18L0 13.5V4.5ZM8 18V27' fill='none' stroke='rgba(60,50,30,0.085)' stroke-width='1'/%3E%3C/svg%3E");
 }
+/* HexIntro's cover over the first screen. Its CSS background is the cover
+   until the script paints its own; if the script never runs it fades out on
+   its own after 3s (long enough that a slow load still gets the intro).
+   Skipped outright once this visit has played it (html.hex-intro-seen, set
+   by layout.tsx on a full load and by HexIntro itself). */
+.hex-intro {
+  width: 100%;
+  /* The small viewport, to match the innerHeight the script sizes the bitmap
+     to: 100vh is the large one on mobile, which would stretch the holes. */
+  height: 100vh;
+  height: 100svh;
+  max-height: 100%;
+  background: var(--cf-bg);
+  animation: hex-intro-out 0.3s ease-out 3s forwards;
+}
+.hex-intro-seen .hex-intro { display: none; }
+@keyframes hex-intro-out { to { opacity: 0; visibility: hidden; } }
+
 .dark .molten-hex {
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='27' viewBox='0 0 16 27'%3E%3Cpath d='M8 1L16 5.5V14.5L8 19L0 14.5V5.5ZM8 19V28' fill='none' stroke='rgba(255,255,255,0.075)' stroke-width='1'/%3E%3Cpath d='M8 0L16 4.5V13.5L8 18L0 13.5V4.5ZM8 18V27' fill='none' stroke='rgba(0,0,0,0.45)' stroke-width='1'/%3E%3C/svg%3E");
 }
@@ -423,6 +441,7 @@ input[type="range"]::-webkit-slider-thumb:hover {
   .stagger > * {
     animation: none;
   }
+  .hex-intro { display: none; }
   .float-a { transform: rotate(-2deg); }
   .float-b { transform: rotate(3.5deg); }
   .float-c { transform: rotate(-4deg); }

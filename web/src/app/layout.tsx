@@ -26,10 +26,11 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     // React hydrates, so SSR and client class lists intentionally differ.
     <html lang="en" suppressHydrationWarning>
       <head>
-        {/* Anti-flash: apply theme class synchronously before first paint */}
+        {/* Anti-flash: apply theme class synchronously before first paint, and
+            skip the backdrop's hex intro if this visit has seen it (HexIntro). */}
         <script
           dangerouslySetInnerHTML={{
-            __html: `(function(){try{var t=localStorage.getItem('cf-theme');document.documentElement.classList.toggle('dark',t!=='light')}catch(e){}})()`,
+            __html: `(function(){try{var t=localStorage.getItem('cf-theme');document.documentElement.classList.toggle('dark',t!=='light')}catch(e){}try{if(sessionStorage.getItem('cf-hex-intro'))document.documentElement.classList.add('hex-intro-seen')}catch(e){}})()`,
           }}
         />
         <link rel="preconnect" href="https://fonts.googleapis.com" />
