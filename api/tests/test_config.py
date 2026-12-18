@@ -1770,9 +1770,9 @@ def test_every_condense_mode_still_loads(clean_env):
     `tasks._build_condense_windows` and `ml/eval/harness.py`, so a Literal that
     admitted only the default would fail the run it was meant to protect.
     "learned" (CF-394) is in the set and is not the default — flipping it is
-    CF-399's decision, not a side effect of adding it.
+    CF-399's decision, not a side effect of adding it. "arcs" (CF-699) likewise.
     """
-    for mode in ("rules", "guarded", "learned"):
+    for mode in ("rules", "guarded", "learned", "arcs"):
         assert _settings(condense_mode=mode).condense_mode == mode
 
     assert _settings().condense_mode == "guarded", "the default must stay guarded"

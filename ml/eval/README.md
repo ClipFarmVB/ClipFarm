@@ -682,6 +682,64 @@ python -m ml.eval.train_deadtime --decoder threshold   # one decoder, written as
 At CF-396, `threshold` ships: net +463.3s / live cut 210.5s against `hmm`'s
 +341.3s / 148.5s. The HMM cuts less live play and less dead time with it.
 
+## Rally boundaries from ball-flight arcs (CF-699)
+
+`condense_mode="arcs"` (off by default) cuts on rallies read from the local
+dense ball track: `ml/pipeline/ball_heatmap` → `ball_arcs` → `rally_arcs`.
+`train_rally_arcs.py` fits its per-half-second logistic model and reports it
+**leave one game out** on test2/4/5. test3 (another gym and ball) is never
+fitted on: it is scored once by the model fitted on all three, which is the
+one written to `ml/pipeline/rally_arcs_weights.json`.
+
+```bash
+# once per fixture video: dense tracks into ml/eval/heatmap_tracks/{md5}.npz (gitignored)
+python -m ml.pipeline.ball_heatmap fetch
+python -m ml.pipeline.ball_heatmap track DeadtimeLabel2.mp4 ml/eval/heatmap_tracks/<md5>.npz
+python -m ml.eval.train_rally_arcs            # the table below
+python -m ml.eval.train_rally_arcs --write    # refit and write the weights
+```
+
+Pads 1.0s before and 1.5s after each rally. Per rally is CF-697's ±1s view:
+
+| fixture | dead removed | live cut | beyond ±1s | net 4:1 | intact / broken / deleted |
+|---|---|---|---|---|---|
+| test2 (held out) | 85.3% | 15.0s | 2.5s | +299s | 21 / 1 / 5 |
+| test4 (held out) | 67.6% | 7.5s | 0.0s | +584s | 41 / 0 / 4 |
+| test5 (held out) | 86.6% | 27.5s | 7.5s | +211s | 19 / 2 / 8 |
+| **test2/4/5** | **76.1%** | **50.0s** | **10.0s** | **+1094s** | **81 / 3 / 17** |
+| test3 (never fitted) | 79.2% | 16.0s | 2.5s | +264s | 27 / 1 / 4 |
+| `guarded`, switch off, test2/4/5 | 62.6% | 132.9s | 76.0s | +533s | 67 / 16 / 18 |
+| `guarded`, switch off, test3 | abstains (0%) | 0s | 0s | 0s | 32 / 0 / 0 |
+
+Read it with three caveats:
+
+- **test4's dead-time figure is held down by its unlabelled warm-up tail.**
+  17:23–20:23 is pepper that looks like play
+  ([fixture notes](fixtures/README_deadtime.md)), and the model keeps most of it.
+- **The deleted rallies are almost all 1–4s points:** missed serves and aces
+  where the ball leaves the frame or the tracker loses it.
+- **Three games are a small sample.** The numbers are held out but were read
+  while the configuration was chosen (threshold, pads, feature set). test3 was
+  scored once, at the end, and again after the metre-scale change below.
+
+**The metre scale is the camera's own court's.** Speeds and heights are in
+metres from gravity, the median fall of long arcs in px/s², taken over the arcs
+on the camera's court only (membership above 0.5). A court beside or behind
+it is farther away, so its balls fall fewer pixels per second: with two
+neighbours in view, the median over every arc was half the main court's
+(IMG_8943: 631 against 1299 px/s²) and every speed came out twice too fast.
+No fixture has a neighbour in view, the two scales agree within 2–9% there,
+and the table barely moves (over every arc it read 75.8%, 49.0s, 83 / 2 / 16
+on test2/4/5 and 73.3%, 28 / 1 / 3 on test3). On the unlabelled games with
+neighbours it takes the kept share from 59% to 44% (IMG_8943), 69% to 43%
+(IMG_8953) and 54% to 39% (yt_javelin). Most of the stretches it drops,
+checked by eye, are dead time: players walking, a ball rolling, a ball held.
+Not all: on IMG_8943 one held a 3s point (9:02–9:05) and one was the last
+2.5s of a rally (13:19–13:21.5).
+
+The offline harness (`harness --mode deadtime --offline`) does not run this
+mode: it reads the Modal ball cache, not a dense track. Score it here.
+
 ## Files
 ```
 metrics.py             pure signal math, both modes (unit-tested in ml/tests/)
@@ -699,6 +757,7 @@ deadtime_variants.py   the builder ladder: v0 = mode=rules, v5 = mode=guarded (C
 visualize_deadtime.py  score every variant on every fixture -> HTML (CF-187)
 train_deadtime.py      leave-one-game-out trainer for the in-play weights (CF-393)
 validate_learned.py    the learned builder held out, against the epic's bar (CF-395)
+train_rally_arcs.py    fit + leave-one-game-out report for condense_mode=arcs (CF-699)
 fixtures/              one JSON per test case (ground truth)
                        {test_id}.json          highlights (CF-55)
                        {test_id}_deadtime.json ball-in-play spans (CF-98)

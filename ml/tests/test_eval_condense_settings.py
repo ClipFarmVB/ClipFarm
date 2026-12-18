@@ -69,6 +69,12 @@ GUARD_TO_KWARG = {
 # knob: its threshold lives in the weights file, and the one setting it reads
 # (condense_guard_min_track_rate) is guarded's, pinned below.
 SWITCH_SETTINGS = {"condense_mode"}
+# CF-699: condense_mode="arcs" pads each rally by these. Its scorer is
+# train_rally_arcs, not tune_contacts, so that is where they are mirrored.
+ARCS_TO_TRAINER = {
+    "condense_arcs_pad_before": "PAD_BEFORE",
+    "condense_arcs_pad_after": "PAD_AFTER",
+}
 
 # Settings outside the condense_ prefix that the eval tooling still copies, so
 # the coverage test above cannot see them. `ball_contact_scale_enabled` (CF-174)
@@ -252,6 +258,7 @@ class TestTuneContactsMatchesProduction:
             | set(BRIDGE_TO_SETTING.values())
             | set(GUARD_TO_KWARG)
             | SWITCH_SETTINGS
+            | set(ARCS_TO_TRAINER)
         )
         assert condense_settings == mapped, (
             f"unmapped condense settings: {sorted(condense_settings - mapped)} - "
@@ -311,6 +318,17 @@ def _condense_mode_literal() -> set[str]:
             elts = ann.slice.elts if isinstance(ann.slice, ast.Tuple) else [ann.slice]
             return {ast.literal_eval(e) for e in elts}
     raise AssertionError("condense_mode not found in app.config")
+
+
+def test_the_arc_trainer_scores_the_pads_production_uses():
+    """train_rally_arcs's table describes condense_mode="arcs" only at the pads
+    the worker applies."""
+    from ml.eval import train_rally_arcs
+
+    settings = _settings_defaults()
+    for setting, constant in ARCS_TO_TRAINER.items():
+        assert getattr(train_rally_arcs, constant) == settings[setting], (
+            f"train_rally_arcs.{constant} != app.config {setting}")
 
 
 def test_every_condense_mode_is_dispatched_and_nothing_else():
