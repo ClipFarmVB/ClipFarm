@@ -50,7 +50,7 @@ MODEL_URL = (
 )
 MODEL_SHA256 = "8eea11cc5c881fa008ec55b0f5732ab79f2e0e1833d7f586e680f3aaa98e4b8c"
 # Where `fetch` puts the file and `track_video` looks for it by default.
-# Gitignored (`ml/models/`); BALL_LOCAL_MODEL_PATH overrides it.
+# Gitignored (`ml/models/`); `track_video`'s model_path (`track --model`) overrides it.
 DEFAULT_MODEL_PATH = Path(__file__).resolve().parents[1] / "models" / MODEL_FILE
 
 IN_W, IN_H, SEQ = 512, 288, 9
@@ -170,8 +170,8 @@ def track_video(video: Path, model_path: Path | None = None, threshold: float = 
     model_path = Path(model_path or DEFAULT_MODEL_PATH)
     if not model_path.exists():
         raise FileNotFoundError(
-            f"{model_path} missing: run `python -m ml.pipeline.ball_heatmap fetch` "
-            "or set BALL_LOCAL_MODEL_PATH")
+            f"{model_path} missing: run `python -m ml.pipeline.ball_heatmap fetch`, "
+            "or pass the file's path (`track --model`)")
     width, height, src_fps, _ = probe(video)
     fps = min(src_fps, max_fps)
     sess = _session(model_path, provider)
