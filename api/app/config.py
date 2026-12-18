@@ -861,7 +861,7 @@ class Settings(BaseSettings):
     # (ml/pipeline/ball_heatmap -> ball_arcs -> rally_arcs) instead of the Modal
     # contacts. It needs onnxruntime and the fetched model file; any failure
     # falls back to "guarded" with a warning. Held out on test2/4/5 it removes
-    # 75.8% of dead time for 49s of live play cut against guarded's 62.6% / 133s
+    # 76.1% of dead time for 50s of live play cut against guarded's 62.6% / 133s
     # (ml/eval/train_rally_arcs.py). Not the default: adopting it is a decision.
     condense_arcs_pad_before: float = 1.0  # seconds kept before each rally
     condense_arcs_pad_after: float = 1.5   # seconds kept after each rally

@@ -6,12 +6,12 @@ held, bounced, rolled back to the server, or flying on another court. This
 module reads that difference off the dense track of `ball_heatmap` /
 `ball_arcs`:
 
-1. Every half second gets features from the flights around it, in metres from
-   the video's own gravity scale: how much of the time a fast flight on the
-   camera's court is in the air, how fast, how high, how far sideways, how
-   often a new flight starts, how often a ball is seen at all, how many balls
-   are seen at once, and how much of the flight time is on the camera's court.
-   The windows are ±0.5, 1, 3 and 6 s.
+1. Every half second gets features from the flights around it, in metres
+   from the gravity of the camera's own court's arcs: how much of the time a
+   fast flight on the camera's court is in the air, how fast, how high, how
+   far sideways, how often a new flight starts, how often a ball is seen at
+   all, how many balls are seen at once, and how much of the flight time is
+   on the camera's court. The windows are ±0.5, 1, 3 and 6 s.
 2. A logistic model (`rally_arcs_weights.json`) turns each half second into
    P(in play). It is fitted by `ml/eval/train_rally_arcs.py`, leave one game
    out on test2/4/5, and test3 is never fitted on.
@@ -53,6 +53,7 @@ BIN_SEC = 0.5
 FAST_MPS = 3.0          # a flight this fast (m/s) counts as "fast"
 ON_COURT = 0.3          # court_membership above this is the camera's court
 OFF_COURT = 0.05        # below this an arc is another court's and is ignored
+SCALE_MEMBERSHIP = 0.5  # arcs this surely on the camera's court set the metre scale
 FLYING_MPS = 2.5        # a tracklet step this fast is the ball in the air
 SMOOTH_BINS = 3
 MERGE_GAP_SEC = 3.0
@@ -91,12 +92,25 @@ class Flights:
     court: Court | None
 
 
+def court_gravity_px(arcs: list[Arc], court: Court | None) -> float | None:
+    """Gravity in px/s^2 at the camera's own court, from its arcs alone.
+
+    A court beside or behind it is farther away, so its balls fall fewer pixels
+    per second: with two neighbours in view, the median over every arc came out
+    half the main court's (631 against 1299 px/s^2 on IMG_8943), and every
+    speed in metres twice too fast.
+    """
+    if court is None:
+        return None
+    return gravity_px([a for a in arcs if court_membership(a, court) > SCALE_MEMBERSHIP])
+
+
 def flights_from_track(det: np.ndarray, fps: float, width: int, height: int, nframes: int) -> Flights:
     tracklets = build_tracklets(det, fps, height)
     arcs = arcs_from_tracklets(tracklets, fps, height)
-    g = gravity_px(arcs) or DEFAULT_GRAVITY_FH * height
-    m_per_px = G / g
     court = find_court(arcs, width, height)
+    g = court_gravity_px(arcs, court) or gravity_px(arcs) or DEFAULT_GRAVITY_FH * height
+    m_per_px = G / g
     rows = [_row(a, m_per_px, width, court) for a in arcs]
     frames = det[det[:, 3] >= 0.5, 0].astype(int)
     count = np.bincount(frames[(frames >= 0) & (frames < nframes)], minlength=nframes)[:nframes]

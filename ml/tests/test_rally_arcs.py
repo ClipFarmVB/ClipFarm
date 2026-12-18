@@ -51,6 +51,23 @@ def test_flight_features_are_high_in_the_rally_and_low_while_the_ball_is_held():
     assert names == sorted(names) and X.shape == (len(t), len(names))
 
 
+def _lob(f0: int, x: float, g_px: float, radius: float) -> np.ndarray:
+    """A half-second vertical lob at image column x, falling at g_px."""
+    t = np.arange(15) / FPS
+    return np.c_[f0 + np.arange(15), np.full(15, x), 600 - 0.45 * g_px * t + 0.5 * g_px * t * t,
+                 np.full(15, 0.8), np.full(15, 9.0), np.full(15, radius)]
+
+
+def test_the_metre_scale_comes_from_the_camera_s_own_court():
+    # The camera's court, near (a 22px ball), and twice as many lobs on a court
+    # beside it, twice as far (11px), whose balls fall half as many px/s^2.
+    near = [_lob(int(2 * k * FPS), 960 + (k % 3 - 1) * 150, 1100.0, 22.0) for k in range(14)]
+    beside = [_lob(int((2 * k + 1) * FPS), 1750, 550.0, 11.0) for k in range(30)]
+    fl = ra.flights_from_track(np.concatenate(near + beside), FPS, W, H, int(62 * FPS))
+    assert fl.court is not None
+    assert fl.m_per_px == pytest.approx(ra.G / 1100.0, rel=0.05)
+
+
 def test_decode_merges_close_segments_and_drops_blips():
     t = (np.arange(120) + 0.5) * ra.BIN_SEC  # 60s
     p = np.zeros(120)
