@@ -91,3 +91,40 @@ def test_a_rally_kept_exactly_half_counts_at_50_whatever_its_placement():
         rally = [(s, s + length)]
         m = rm.match_rallies(rally, [(s, s + length / 2)], 250.0)
         assert rm.summarize(m)["recall_50"] == 1.0, s
+
+
+# --- CF-697: the ±TOLERANCE_SEC view --------------------------------------
+
+def test_integrity_forgives_an_end_trimmed_within_the_tolerance():
+    # 20-26 trimmed by 0.8s at each end: inside ±1s, still intact.
+    windows = [(0.0, 15.0), (20.8, 25.2), (38.0, 55.0)]
+    assert rm.integrity(KEEP, windows, DUR) == {"intact": 3, "broken": 0, "deleted": 0}
+
+
+def test_integrity_counts_a_deep_trim_or_a_hole_as_broken():
+    trimmed = [(0.0, 15.0), (21.5, 26.0), (38.0, 55.0)]   # start cut by 1.5s
+    holed = [(0.0, 15.0), (19.0, 27.0), (38.0, 45.0), (47.0, 55.0)]  # 2s hole mid-rally
+    assert rm.integrity(KEEP, trimmed, DUR) == {"intact": 2, "broken": 1, "deleted": 0}
+    assert rm.integrity(KEEP, holed, DUR) == {"intact": 2, "broken": 1, "deleted": 0}
+
+
+def test_integrity_judges_a_rally_shorter_than_two_tolerances_by_half():
+    # The 2s rally (10-12) has no seconds more than 1s inside its ends.
+    half = [(11.0, 13.0), (19.0, 27.0), (39.0, 53.0)]
+    under = [(11.2, 13.0), (19.0, 27.0), (39.0, 53.0)]
+    assert rm.integrity(KEEP, half, DUR)["intact"] == 3
+    assert rm.integrity(KEEP, under, DUR) == {"intact": 2, "broken": 1, "deleted": 0}
+
+
+def test_integrity_counts_a_rally_with_nothing_kept_as_deleted():
+    assert rm.integrity(KEEP, [(19.0, 27.0)], DUR) == {"intact": 1, "broken": 0, "deleted": 2}
+
+
+def test_live_cut_beyond_leaves_out_the_band_round_each_boundary():
+    # 20-26 kept as 21-25: 2s cut, all within 1s of a boundary.
+    assert rm.live_cut_beyond(KEEP, [(9.0, 13.0), (21.0, 25.0), (39.0, 53.0)], DUR) == 0.0
+    # 20-26 kept as 23-26: 3s cut, of which 20-21 is in the band.
+    assert rm.live_cut_beyond(KEEP, [(9.0, 13.0), (23.0, 27.0), (39.0, 53.0)], DUR) == pytest.approx(2.0)
+    # Nothing kept: the 12s rally loses 10s outside its bands, the 6s one 4s,
+    # the 2s one nothing (its bands cover it).
+    assert rm.live_cut_beyond(KEEP, [], DUR) == pytest.approx(14.0)

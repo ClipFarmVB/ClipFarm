@@ -40,6 +40,7 @@ from pathlib import Path
 import ml.eval.deadtime_variants as dv
 from ml.eval.deadtime_variants import VARIANTS, Game, load_game
 from ml.eval.metrics import DeadTimeSignals, evaluate_deadtime, subtract, union
+from ml.eval.rally_match import TOLERANCE_SEC, integrity, live_cut_beyond
 from ml.eval.tune_contacts import COND
 from ml.pipeline.dead_time import active_windows_from_contacts
 
@@ -666,6 +667,30 @@ def _ladder(args: argparse.Namespace) -> None:
             s = all_results[t][key][1]
             cells += f"{'dead ' + _pct(s.dead_removed_pct) + '  live -' + f'{s.live_removed_sec:.0f}s':>28}"
         print(f"{key + ' ' + label:<50}{total:>+7.0f}s{all_total:>+8.0f}s   {cells}")
+    print_per_rally(games, all_results)
+
+
+def print_per_rally(games: list[Game],
+                     all_results: dict[str, dict[str, tuple[list[Interval], DeadTimeSignals]]]) -> None:
+    """The ladder rally by rally (CF-697): intact / broken / deleted, and the
+    live play cut beyond the label-rounding band, at TOLERANCE_SEC."""
+    by_id = {g.test_id: g for g in games}
+    print(f"\nPer rally at ±{TOLERANCE_SEC:g}s: intact/broken/deleted, then live cut "
+          f"beyond ±{TOLERANCE_SEC:g}s of a labelled boundary. "
+          f"comparable = {'+'.join(COMPARABLE)}.\n")
+    print(f"{'variant':<12}{'comparable':>24}" + "".join(f"{t:>20}" for t in TEST_IDS))
+    for key in VARIANTS:
+        cells, tot, live = {}, {"intact": 0, "broken": 0, "deleted": 0}, 0.0
+        for t in TEST_IDS:
+            g, windows = by_id[t], all_results[t][key][0]
+            c = integrity(g.human_keep, windows, g.duration)
+            beyond = live_cut_beyond(g.human_keep, windows, g.duration)
+            cells[t] = f"{c['intact']}/{c['broken']}/{c['deleted']} -{beyond:.0f}s"
+            if t in COMPARABLE:
+                tot = {k: tot[k] + c[k] for k in tot}
+                live += beyond
+        comp = f"{tot['intact']}/{tot['broken']}/{tot['deleted']} -{live:.0f}s"
+        print(f"{key:<12}{comp:>24}" + "".join(f"{cells[t]:>20}" for t in TEST_IDS))
 
 
 if __name__ == "__main__":
