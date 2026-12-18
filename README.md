@@ -133,6 +133,16 @@ by time gaps.
   `ball.TRACKING_CACHE_VERSION`, so re-runs (re-uploads, tuning downstream of tracking) load in
   seconds instead of re-tracking (~28–42 min on CPU). A version bump re-tracks every video.
 
+#### Local, dense alternative (CF-698, not wired in yet)
+`ml/pipeline/ball_heatmap.py` runs an open-weight heatmap model (VballNetV4c, MIT,
+~1 MB of ONNX) on every frame with onnxruntime. It needs no Modal and costs about 80s
+per 12-minute game on an M4. It keeps every ball-like blob with its predicted radius.
+`ml/pipeline/ball_arcs.py` links the blobs into tracklets, splits them into free-flight
+arcs, reads gravity from them as the video's pixel-to-metre scale, and finds the camera's
+own court on a top-down map built from ball size. The weights are never committed:
+`python -m ml.pipeline.ball_heatmap fetch` downloads the pinned file into `ml/models/`
+(gitignored) and checks its sha256.
+
 ### 2. Highlight scoring → gate (`ml/pipeline/score.py`, `audio.py`)
 Each rally gets a `highlight_score` (0–1) from **cheer** (crowd/bench reaction in the
 audio window after the last contact, normalized to the video's p99) plus **rally shape**
