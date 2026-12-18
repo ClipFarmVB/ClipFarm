@@ -33,7 +33,7 @@ Per rally, on the camera's court's flights:
   attack came without rising, and the rally ends soon after.
 - kill: the rally's last attack, not dug, within KILL_WINDOW_SEC of its end.
 - ace: a short rally whose first flight (the serve) is fast, with nothing dug
-  or attacked after it.
+  or attacked after it. Found but not yet a highlight (see `_rank`).
 
 Pure Python over `ArcRow`s, like `rally_arcs`.
 """
@@ -170,7 +170,11 @@ def _rank(rp: RallyPlays) -> tuple[str, float, float, float | None]:
     if rp.stuff_block is not None:
         return "block", 0.65, 0.55, rp.stuff_block.t0
     if rp.ace:
-        return "ace", 0.60, 0.55, rp.flights[0].t0
+        # Not a highlight yet, so below HIGHLIGHT_MIN_SCORE: on test2-5 every
+        # rally this called an ace (4) was outside every labelled rally, a ball
+        # served or thrown in dead time, and the rally model deletes most real
+        # 1-4s points before they get here. Needs a serve detector first.
+        return "ace", 0.45, 0.55, rp.flights[0].t0
     if rp.digs >= DEFENCE_MIN_DIGS:
         return ("defence", 0.50 + 0.02 * min(rp.digs, 4), 0.55 + 0.35 * min(rp.digs, 4) / 4,
                 rp.attacks[-1].t1 if rp.attacks else None)

@@ -115,3 +115,9 @@ def test_within_a_tier_the_surer_rally_ranks_first():
     slow_but_sure = plays.describe(_rally(30.0, _fall(34.0, speed=8.5)), 30.0, 35.5, rally_confidence=0.9)
     assert fast_but_doubtful.play == slow_but_sure.play == "kill"
     assert slow_but_sure.score > fast_but_doubtful.score
+
+
+def test_an_ace_is_found_but_not_yet_a_highlight():
+    """Every ace the rule found on test2-5 was outside the labelled rallies."""
+    rp = plays.describe([_fall(10.1, speed=12.0), _flight(10.9, speed=3.0)], 10.0, 12.5)
+    assert rp.play == "ace" and rp.score < plays.HIGHLIGHT_MIN_SCORE

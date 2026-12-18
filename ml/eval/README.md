@@ -775,13 +775,21 @@ IMG_8953 and IMG_8943:
 | IMG_8953 (checked once) | 7 | 5: 4 jumping hitters, 1 into a double block | 0 | 2 |
 | IMG_8943 (checked once) | 10 | 1 | 2: a ball rolling past the camera (8:48.6), a set (1:31.7) | 7, unreadable in a busy gym with two neighbouring courts |
 
+**One check does have labels.** The play rules were never fitted on test2–5,
+and those fixtures' rally labels can be trusted. There, 18 of 21 highlights
+have their key moment inside a labelled rally: kills 11 of 13, spikes 5 of 5,
+defence 2 of 3. That shows the highlight is a rally. It does not show the play
+is a good one.
+
 Read it with these limits:
 
 - **Kill against block is a guess.** The wide frames on IMG_8955 show play
   stopping after each attack, so the point did end. Whether the attack landed,
   was blocked or went out is not visible at this size.
-- **Aces are rarely found,** because the rally model deletes most 1–4s points
-  (see the CF-699 caveats).
+- **Aces are found but are not highlights.** On test2–5, all 4 rallies the
+  rule called aces were outside every labelled rally: a ball served or thrown
+  in dead time. The rally model also deletes most real 1–4s points (see the
+  CF-699 caveats). This needs a serve detector first.
 - **A ball near the camera counts as on court.** Court membership forgives
   "nearer than the court", because blur inflates a fast ball's radius.
 - **Speeds are image-plane speeds** at the court's scale. An attack straight at
