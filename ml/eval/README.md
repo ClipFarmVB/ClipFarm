@@ -371,6 +371,17 @@ whole diff on every run. Regenerate it rather than looking for it in git, and
 note that doing so needs the ball caches (also gitignored, `ml/eval/ball_caches/`):
 a fresh clone cannot rebuild it until those are in place.
 
+**Getting the caches.** Each `ml/eval/ball_caches/{source_video_md5}.json` is a
+copy of the production track the worker stored in R2. Its key is
+`app.workers.tasks._ball_cache_key(md5, sample_every)`, and `sample_every` is
+`round(fps / 3)` for the video. A read-only copy is enough, e.g.
+`aws s3 cp s3://<bucket>/<key> ml/eval/ball_caches/<md5>.json --endpoint-url <R2 endpoint>`.
+The md5s are the fixtures' `source_video_md5`. Files named
+`{md5}-volleyball-ball-tracking-0eo7r-{3|5}-raw0.05.json` are not these: they
+are raw multi-detection dumps at a 0.05 confidence floor, and every tool here
+ignores them. A directory holding only those reproduces none of the figures
+above.
+
 Two things to read carefully, because both invert a number's meaning:
 
 - **The padding ceiling** shown per game is the most dead time removable at the
@@ -381,6 +392,36 @@ Two things to read carefully, because both invert a number's meaning:
   test3's dead time against a 23.2% ceiling by cutting 161s of rally with the
   CF-174 switch off, and 95.7% by cutting 190s with it on (CF-391). Read the
   dead-removed column against the live-cut column, never alone.
+
+### Rally by rally, with a tolerance for label rounding (CF-697)
+
+The seconds above have two blind spots. A rally deleted whole costs no more
+than the same seconds trimmed off a long rally. And every labelled boundary is
+a rounded `mm:ss`, so up to half a second of each "live cut" is the label, not
+the builder. After the seconds, `visualize_deadtime` prints each variant rally
+by rally (`rally_match.integrity` and `live_cut_beyond`, at
+`TOLERANCE_SEC = 1.0`):
+
+- **intact** — every second more than 1s inside the rally's labelled ends is
+  kept (a rally of 2s or less: at least half of it);
+- **broken** — kept in part: an end cut by more than 1s, or a hole inside;
+- **deleted** — kept for 0s;
+- **live cut beyond ±1s** — live seconds cut outside the 1s band round every
+  labelled boundary, the part of `live_removed_sec` rounding cannot explain.
+
+The tolerance is a reporting allowance, like the 50% bucket above: no builder
+reads it. Switch off (production), at CF-697's commit, on the comparable three
+(101 rallies):
+
+| variant | intact / broken / deleted | live cut | beyond ±1s |
+|---|---|---|---|
+| `v0` (`rules`) | 84 / 5 / 12 | 86s | 57s |
+| `v5` (`guarded`, shipping) | 67 / 16 / 18 | 133s | 76s |
+| `v6` (`learned`, in-sample) | 66 / 5 / 30 | 127s | 61s |
+
+So `guarded` damages a third of the rallies it is meant to keep: 16 broken,
+18 gone. `v6`'s extra dead time removed comes with 30 whole rallies deleted,
+in-sample.
 
 `TUNED_ON` marks which fixtures the variants were designed against (test2 and
 test4); every other column is held out and is starred in the summary. test5 is
@@ -795,7 +836,8 @@ deadtime_variants.py   the builder ladder: v0 = mode=rules, v5 = mode=guarded (C
 visualize_deadtime.py  score every variant on every fixture -> HTML (CF-187)
 train_deadtime.py      leave-one-game-out trainer for the in-play weights (CF-393)
 validate_learned.py    the learned builder held out, against the epic's bar (CF-395)
-rally_match.py         per-rally recall, whole-rally deletions, boundary error (CF-604)
+rally_match.py         per-rally recall, whole-rally deletions, boundary error (CF-604);
+                       intact/broken/deleted and live cut beyond ±1s (CF-697)
 paired_stats.py        exact McNemar and the within-game block bootstrap (CF-604)
 fixtures/              one JSON per test case (ground truth)
                        {test_id}.json          highlights (CF-55)

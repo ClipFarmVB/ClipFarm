@@ -108,6 +108,19 @@ On top of that, `test1` is checked against `test1.json` directly — every `N`
 span kept, and the `M`/`C` subset matching exactly — so the two fixtures can't
 drift apart.
 
+## Notes on the committed fixtures
+
+- **test4, 17:23–20:23: unlabelled warm-up play, and dead time is right.** The
+  last labelled rally ends at 17:23. After that the ball flies in tall arcs that
+  a ball-flight detector reads as rallies. Checked frame by frame at
+  19:01–19:10 (CF-697), it is warm-up pepper between players on one side of the
+  net, not a point, so leaving it unlabelled is correct. A builder that keeps it
+  is keeping dead time. The fixture's own note already covers the span past the
+  video end (20:24–20:30), which the harness clamps away.
+- **Every boundary is `mm:ss`**, so it is ±0.5s by construction. Read live cut
+  near a boundary through `rally_match.live_cut_beyond` (CF-697), not the raw
+  seconds alone.
+
 ## What the harness does with it
 
 `dead time = [0, duration] − in-play spans` (the spans your `keep_tiers` selects).

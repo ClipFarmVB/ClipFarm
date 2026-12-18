@@ -23,7 +23,7 @@ from __future__ import annotations
 import statistics
 from dataclasses import dataclass
 
-from ml.eval.metrics import intersect, intersect_length, union
+from ml.eval.metrics import intersect, intersect_length, subtract, total_length, union
 from ml.pipeline.intervals import Interval
 
 # The reporting buckets of whole-rally deletions, by the rally's labelled
@@ -102,6 +102,49 @@ def match_rallies(human_keep: list[Interval], windows: list[Interval],
             start_err, end_err = near[0][0] - s, near[-1][1] - e
         out.append(RallyMatch(s, e, kept, start_err, end_err))
     return out
+
+
+# Fixture spans are written mm:ss, so a labelled boundary is only known to
+# within half a second either side, and the labeller's reaction time adds to
+# that. A window edge within TOLERANCE_SEC of a labelled boundary has not
+# provably cut play or kept dead time, so the two functions below do not count
+# it either way (CF-697). A reporting allowance only: no builder reads it.
+TOLERANCE_SEC = 1.0
+
+
+def integrity(human_keep: list[Interval], windows: list[Interval], duration: float,
+              tol: float = TOLERANCE_SEC) -> dict[str, int]:
+    """Every rally as intact, broken or deleted, allowing `tol` at each end.
+
+    deleted: kept for 0s. intact: every second of the rally more than `tol`
+    inside its labelled ends is kept -- for a rally no longer than 2 * tol,
+    which has no such seconds, at least half of it. broken: the rest, so an
+    end cut by more than `tol` and a hole inside the rally both count.
+    """
+    keep = union(windows)
+    out = {"intact": 0, "broken": 0, "deleted": 0}
+    for s, e in rallies(human_keep, duration):
+        if intersect_length([(s, e)], keep) <= EPS:
+            out["deleted"] += 1
+            continue
+        if e - s > 2 * tol:
+            core = [(s + tol, e - tol)]
+            whole = intersect_length(core, keep) >= (e - s - 2 * tol) - EPS
+        else:
+            whole = intersect_length([(s, e)], keep) >= 0.5 * (e - s) - EPS
+        out["intact" if whole else "broken"] += 1
+    return out
+
+
+def live_cut_beyond(human_keep: list[Interval], windows: list[Interval], duration: float,
+                    tol: float = TOLERANCE_SEC) -> float:
+    """Live seconds the windows cut, leaving out the `tol` band either side of
+    every labelled boundary: the part of `live_removed_sec` that label rounding
+    cannot explain."""
+    spans = rallies(human_keep, duration)
+    cut = subtract(spans, union(windows))
+    bands = union([(max(0.0, b - tol), b + tol) for s, e in spans for b in (s, e)])
+    return total_length(subtract(cut, bands))
 
 
 def bucket(length: float) -> str:
