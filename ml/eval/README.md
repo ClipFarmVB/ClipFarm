@@ -775,11 +775,12 @@ IMG_8953 and IMG_8943:
 | IMG_8953 (checked once) | 7 | 5: 4 jumping hitters, 1 into a double block | 0 | 2 |
 | IMG_8943 (checked once) | 10 | 1 | 2: a ball rolling past the camera (8:48.6), a set (1:31.7) | 7, unreadable in a busy gym with two neighbouring courts |
 
-**One check does have labels.** The play rules were never fitted on test2–5,
-and those fixtures' rally labels can be trusted. There, 18 of 21 highlights
-have their key moment inside a labelled rally: kills 11 of 13, spikes 5 of 5,
-defence 2 of 3. That shows the highlight is a rally. It does not show the play
-is a good one.
+**One check does have labels.** test2–5's rally labels can be trusted, and the
+play rules were not tuned on those games, with one exception: this check is
+what showed the aces to be wrong (see the limits below). Without aces, 18 of 21
+highlights have their key moment inside a labelled rally: kills 11 of 13,
+spikes 5 of 5, defence 2 of 3. That shows the highlight is a rally. It does not
+show the play is a good one.
 
 Read it with these limits:
 
