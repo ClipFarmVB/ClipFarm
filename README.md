@@ -150,6 +150,14 @@ audio window after the last contact, normalized to the video's p99) plus **rally
 below `highlight_score_threshold` (0.50) are dropped here — this is the precision gate, so
 pose and clip-cutting only run on rallies worth keeping.
 
+`highlight_mode="plays"` (CF-700, off by default) replaces this stage. It reads the local
+dense track instead (`ml/pipeline/plays.py`, sharing `condense_mode="arcs"`'s track) and keeps
+a rally only for the play in it: kills and big spikes, then stuff blocks and aces, then
+defence. Its clips are framed on the arc rallies and run to the end of the point. Pose
+refinement is skipped for these clips, because the label comes from the flights. Any
+failure falls back to this stage. How it was checked, and how far that goes, is in
+`ml/eval/README.md` → *Play highlights*.
+
 ### 3. Pose refinement (`ml/pipeline/detect.py`)
 YOLOv8-pose runs **only inside surviving rally windows** and overrides the
 trajectory-derived action label when it is more confident.
@@ -359,6 +367,7 @@ All settings live in `api/app/config.py` (env-driven, prefixed to match). The mo
 |---|---|---|
 | `environment` | `development` | `production` makes the api and worker **refuse to start** when `database_url`, `cors_origins`, the `supabase_*` keys or the `r2_*` credentials are unset (plus `roboflow_api_key` and the `modal_token_*` pair on the worker, checked at worker boot since the api never calls either service), naming the ones that are (CF-172). It also refuses a `cors_origins` that is *set but unusable* — a `*` entry, which with `allow_credentials=True` would let any site make credentialed calls, or an origin that can never match a browser `Origin` header, such as one carrying a trailing slash or a path (CF-235). Both production paths set it for you (`render.yaml`, `docker-compose.prod.yml`); local dev leaves it alone and keeps its zero-config defaults. Not `debug` inverted — `debug` defaults to off, so gating on it would fire on every local run. |
 | `highlight_score_threshold` | `0.50` | Rallies below this are dropped before pose/cutting. Env-overridable, no rebuild. |
+| `highlight_mode` | `rallies` | `plays` picks highlights by the play in them, from the local dense track (CF-700); see *Highlight scoring* above. |
 | `clip_verify_enabled` | `false` | Use CLIP frames in scoring (slow on CPU; enable for GPU). |
 | `pose_model` / `pose_imgsz` / `pose_skip_frames` | `yolov8s-pose.pt` / `1280` / `4` | Pose quality vs speed. Sent to the Modal GPU function; the defaults are what production runs since CF-164. |
 | `database_url` | — | Supabase Postgres (async). |

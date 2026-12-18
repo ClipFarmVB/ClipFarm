@@ -1786,6 +1786,17 @@ def test_learned_is_named_in_the_refusal(clean_env):
     assert "'learned'" in str(excinfo.value)
 
 
+def test_highlight_mode_is_a_closed_set_defaulting_to_rallies(clean_env):
+    """CF-700, for CF-187's reason: a mistyped mode must fail at load, not
+    quietly run the path the operator meant to leave."""
+    for mode in ("rallies", "plays"):
+        assert _settings(highlight_mode=mode).highlight_mode == mode
+    assert _settings().highlight_mode == "rallies", "the default must stay rallies"
+    with pytest.raises(Exception) as excinfo:
+        _settings(highlight_mode="Plays")
+    assert "highlight_mode" in str(excinfo.value).lower()
+
+
 # ── CF-92: the tools CI runs on are pinned ─────────────────────────────────
 #
 # Not a config-guard like the ones above, but the same failure shape: a value

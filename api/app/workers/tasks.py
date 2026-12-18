@@ -23,6 +23,7 @@ if TYPE_CHECKING:
     # warning per game. That is the failure condense_mode's Literal closes at
     # the front door; this closes it at the back.
     from app.config import Settings
+    from ml.pipeline.rally_arcs import Flights
 
 logger = logging.getLogger(__name__)
 
@@ -444,10 +445,37 @@ def _heatmap_track_key(video_md5: str) -> str:
     return f"ball-heatmap/{video_md5}-m{MODEL_SHA256[:12]}-v{HEATMAP_TRACK_VERSION}.npz"
 
 
-def _arc_rallies(local_video: Path, tmp: Path, video_md5: str, settings: "Settings") -> list[tuple[float, float]]:
-    """Unpadded rallies from the local dense track (CF-699): the heatmap model
-    on this worker's CPU, cached in R2 like the ball track. Raises on any
-    failure, so each caller decides what to fall back to."""
+def _arc_rallies(
+    local_video: Path, tmp: Path, video_md5: str, settings: "Settings", memo: dict | None = None,
+) -> tuple["Flights", list[tuple[float, float]]]:
+    """The local dense track's flights and their unpadded rallies (CF-699):
+    the heatmap model on this worker's CPU, cached in R2 like the ball track.
+    Raises on any failure, so each caller decides what to fall back to.
+
+    `memo` makes a run track once: the highlight stage (highlight_mode="plays",
+    CF-700) and the condense stage (condense_mode="arcs") both read it. A
+    failure is kept too, as its message, so the second caller falls back at
+    once instead of tracking again.
+    """
+    if memo is not None:
+        if "result" in memo:
+            return memo["result"]
+        if "error" in memo:
+            raise RuntimeError(memo["error"])
+    try:
+        result = _arc_rallies_uncached(local_video, tmp, video_md5, settings)
+    except Exception as err:
+        if memo is not None:
+            memo["error"] = f"{type(err).__name__}: {err}"
+        raise
+    if memo is not None:
+        memo["result"] = result
+    return result
+
+
+def _arc_rallies_uncached(
+    local_video: Path, tmp: Path, video_md5: str, settings: "Settings",
+) -> tuple["Flights", list[tuple[float, float]]]:
     from app.services import storage as s3
     from ml.pipeline.ball_heatmap import HeatmapTrack, track_video
     from ml.pipeline.rally_arcs import flights_from_track, rallies
@@ -469,9 +497,10 @@ def _arc_rallies(local_video: Path, tmp: Path, video_md5: str, settings: "Settin
             s3.upload_file(path, key, "application/octet-stream")
         except Exception as cache_err:
             logger.warning("Failed to write heatmap track cache (%s)", cache_err)
-    found = rallies(flights_from_track(track.det, track.fps, track.width, track.height, track.nframes))
+    flights = flights_from_track(track.det, track.fps, track.width, track.height, track.nframes)
+    found = rallies(flights)
     logger.info("Arc rallies: %d from %d blobs", len(found), len(track.det))
-    return found
+    return flights, found
 
 
 def _track_ball_cached(
@@ -1395,39 +1424,58 @@ def process_game_task(self, game_id: str, raw_video_url: str, condense: bool = F
             # gate: only rallies worth watching go on to pose and cutting.
             from app.config import settings as app_settings
             progress.stage("scoring_highlights")
-            try:
-                if audio_energy is not None:
-                    from ml.pipeline.audio import score_cheers
-                    detections = score_cheers(detections, *audio_energy)
-                from ml.pipeline.score import score_highlights
-                detections = score_highlights(
-                    str(local_video), detections,
-                    use_clip=app_settings.clip_verify_enabled,
-                )
-                before = len(detections)
-                threshold = app_settings.highlight_score_threshold
-                detections = [d for d in detections if d["highlight_score"] >= threshold]
-                logger.info(
-                    "Highlight gate (>= %.2f): %d → %d rallies",
-                    threshold, before, len(detections),
-                )
-            except Exception as score_err:
-                logger.warning("Highlight scoring failed (%s) — keeping all rallies", score_err)
+            # The local dense track, read at most once per run: by this stage
+            # under highlight_mode="plays" and by the condense stage under
+            # condense_mode="arcs". See _arc_rallies.
+            arc_memo: dict = {}
+            plays_ok = False
+            if app_settings.highlight_mode == "plays":
+                # CF-700: never fatal — any failure falls back to "rallies".
+                try:
+                    from ml.pipeline.plays import highlight_detections
+                    arc_flights, arc_found = _arc_rallies(local_video, tmp, video_md5, app_settings, arc_memo)
+                    detections = highlight_detections(arc_flights, arc_found)
+                    plays_ok = True
+                    logger.info("Play highlights: %d of %d arc rallies", len(detections), len(arc_found))
+                except Exception as plays_err:
+                    logger.warning("Play highlights failed (%s) — falling back to rally scoring",
+                                   plays_err, exc_info=True)
+            if not plays_ok:
+                try:
+                    if audio_energy is not None:
+                        from ml.pipeline.audio import score_cheers
+                        detections = score_cheers(detections, *audio_energy)
+                    from ml.pipeline.score import score_highlights
+                    detections = score_highlights(
+                        str(local_video), detections,
+                        use_clip=app_settings.clip_verify_enabled,
+                    )
+                    before = len(detections)
+                    threshold = app_settings.highlight_score_threshold
+                    detections = [d for d in detections if d["highlight_score"] >= threshold]
+                    logger.info(
+                        "Highlight gate (>= %.2f): %d → %d rallies",
+                        threshold, before, len(detections),
+                    )
+                except Exception as score_err:
+                    logger.warning("Highlight scoring failed (%s) — keeping all rallies", score_err)
             _lap("scoring_highlights")
 
             # ── Stage 3: Pose within surviving windows — refine labels ────
             # Runs YOLOv8s-pose only inside rallies that passed the highlight
             # gate, on Modal GPU when configured (CF-164). Overrides the
-            # ball-trajectory label when pose is more confident.
+            # ball-trajectory label when pose is more confident. Not for play
+            # highlights: their label is the play their flights show (CF-700).
             progress.stage("refining_actions")
-            try:
-                detections = _refine_with_pose(
-                    local_video, r2_key, detections, game_id,
-                    on_progress=progress.update,
-                )
-                logger.info("Pose refinement stage done (%d windows)", len(detections))
-            except Exception as pose_err:
-                logger.warning("Pose refinement failed (%s) — keeping trajectory labels", pose_err)
+            if not plays_ok:
+                try:
+                    detections = _refine_with_pose(
+                        local_video, r2_key, detections, game_id,
+                        on_progress=progress.update,
+                    )
+                    logger.info("Pose refinement stage done (%d windows)", len(detections))
+                except Exception as pose_err:
+                    logger.warning("Pose refinement failed (%s) — keeping trajectory labels", pose_err)
             _lap("refining_actions")
 
             # ── Stage 4: Audio confidence weighting ──────────────────────
@@ -1540,7 +1588,7 @@ def process_game_task(self, game_id: str, raw_video_url: str, condense: bool = F
                         try:
                             from ml.pipeline.rally_arcs import condense_windows
                             windows = condense_windows(
-                                _arc_rallies(local_video, tmp, video_md5, app_settings),
+                                _arc_rallies(local_video, tmp, video_md5, app_settings, arc_memo)[1],
                                 video_duration,
                                 pad_before=app_settings.condense_arcs_pad_before,
                                 pad_after=app_settings.condense_arcs_pad_after,
