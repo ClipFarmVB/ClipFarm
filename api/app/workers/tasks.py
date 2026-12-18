@@ -255,6 +255,11 @@ def _build_condense_windows(
 
     windows: list[tuple[float, float]] | None = None
     built_by = mode
+    if mode == "arcs":
+        # CF-699: the arc builder needs the video and runs in the condense stage
+        # itself (_arc_rallies). Reaching here means it failed or was never
+        # run, and its fallback is guarded.
+        mode = built_by = "guarded"
     if mode == "learned":
         windows = _learned_condense_windows(
             contacts, positions, duration, frame_height, settings,
@@ -428,6 +433,45 @@ def _ball_cache_key(video_md5: str, sample_every: int) -> str:
         f"ball-cache/{video_md5}-{model_slug}"
         f"-s{sample_every}-v{TRACKING_CACHE_VERSION}.json"
     )
+
+
+def _heatmap_track_key(video_md5: str) -> str:
+    """Where a video's dense heatmap track lives in R2 (CF-699). Keyed on the
+    model file's digest and HEATMAP_TRACK_VERSION as well as the video, for the
+    reason `_ball_cache_key` gives: a change to how tracking works must not
+    replay an old track."""
+    from ml.pipeline.ball_heatmap import HEATMAP_TRACK_VERSION, MODEL_SHA256
+    return f"ball-heatmap/{video_md5}-m{MODEL_SHA256[:12]}-v{HEATMAP_TRACK_VERSION}.npz"
+
+
+def _arc_rallies(local_video: Path, tmp: Path, video_md5: str, settings: "Settings") -> list[tuple[float, float]]:
+    """Unpadded rallies from the local dense track (CF-699): the heatmap model
+    on this worker's CPU, cached in R2 like the ball track. Raises on any
+    failure, so each caller decides what to fall back to."""
+    from app.services import storage as s3
+    from ml.pipeline.ball_heatmap import HeatmapTrack, track_video
+    from ml.pipeline.rally_arcs import flights_from_track, rallies
+
+    key = _heatmap_track_key(video_md5)
+    path = tmp / "ball_heatmap.npz"
+    track: HeatmapTrack | None = None
+    try:
+        s3.download_file(key, path)
+        track = HeatmapTrack.load(path)
+        logger.info("Heatmap track cache hit (%s): %d blobs", key, len(track.det))
+    except Exception:
+        logger.info("Heatmap track cache miss (%s) — tracking locally", key)
+    if track is None:
+        model = Path(settings.ball_heatmap_model_path) if settings.ball_heatmap_model_path else None
+        track = track_video(local_video, model)
+        try:
+            track.save(path)
+            s3.upload_file(path, key, "application/octet-stream")
+        except Exception as cache_err:
+            logger.warning("Failed to write heatmap track cache (%s)", cache_err)
+    found = rallies(flights_from_track(track.det, track.fps, track.width, track.height, track.nframes))
+    logger.info("Arc rallies: %d from %d blobs", len(found), len(track.det))
+    return found
 
 
 def _track_ball_cached(
@@ -1488,13 +1532,31 @@ def process_game_task(self, game_id: str, raw_video_url: str, condense: bool = F
                     )
                     from ml.pipeline.clip import generate_condensed_video
 
-                    if ball_ok:
+                    windows: list[tuple[float, float]] | None = None
+                    condense_mode = app_settings.condense_mode
+                    if condense_mode == "arcs":
+                        # CF-699: never fatal — any failure (no onnxruntime, no
+                        # model file, a bad track) falls back to "guarded".
+                        try:
+                            from ml.pipeline.rally_arcs import condense_windows
+                            windows = condense_windows(
+                                _arc_rallies(local_video, tmp, video_md5, app_settings),
+                                video_duration,
+                                pad_before=app_settings.condense_arcs_pad_before,
+                                pad_after=app_settings.condense_arcs_pad_after,
+                            )
+                            built_by = "arcs"
+                        except Exception as arcs_err:
+                            # _build_condense_windows reads "arcs" as guarded
+                            logger.warning("Arc condense failed (%s) — falling back to guarded",
+                                           arcs_err, exc_info=True)
+                    if windows is None and ball_ok:
                         windows, built_by = _build_condense_windows(
-                            app_settings.condense_mode,
+                            condense_mode,
                             ball_contacts, ball_positions, video_duration, _frame_h,
                             app_settings,
                         )
-                    else:
+                    elif windows is None:
                         built_by = "pose-fallback"
                         windows = active_windows_from_detections(
                             pre_gate_rallies, video_duration,

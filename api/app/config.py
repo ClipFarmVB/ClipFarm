@@ -856,7 +856,18 @@ class Settings(BaseSettings):
     # of the video now ships without a condensed cut where it would previously
     # have re-encoded a near-copy. CONDENSE_MODE=rules restores the *builder*,
     # not every line the card touched.
-    condense_mode: Literal["rules", "guarded", "learned"] = "guarded"
+    condense_mode: Literal["rules", "guarded", "learned", "arcs"] = "guarded"
+    # CF-699: "arcs" cuts on rallies read from the local dense ball track
+    # (ml/pipeline/ball_heatmap -> ball_arcs -> rally_arcs) instead of the Modal
+    # contacts. It needs onnxruntime and the fetched model file; any failure
+    # falls back to "guarded" with a warning. Held out on test2/4/5 it removes
+    # 75.8% of dead time for 49s of live play cut against guarded's 62.6% / 133s
+    # (ml/eval/train_rally_arcs.py). Not the default: adopting it is a decision.
+    condense_arcs_pad_before: float = 1.0  # seconds kept before each rally
+    condense_arcs_pad_after: float = 1.5   # seconds kept after each rally
+    # Where the heatmap model lives; "" means ml/models/<the pinned file>, which
+    # `python -m ml.pipeline.ball_heatmap fetch` downloads.
+    ball_heatmap_model_path: str = ""
     # Guarded-path tunables — see ml/pipeline/dead_time.active_windows_guarded.
     # Speeds are frame-heights/s, so they hold across source resolutions.
     condense_guard_gate_speed: float = 0.25       # min median speed around a credible contact
