@@ -42,8 +42,10 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
+import numpy as np
+
 from ml.pipeline.intervals import Interval
-from ml.pipeline.rally_arcs import ArcRow, Flights
+from ml.pipeline.rally_arcs import ArcRow, Flights, features, in_play_probability, load_weights
 
 ON_COURT = 0.2            # court_membership a flight needs to count
 ATTACK_MPS = 8.0          # an attack is at least this fast
@@ -93,6 +95,7 @@ class RallyPlays:
     score: float = 0.0
     confidence: float = 0.0
     key_time: float | None = None
+    rally_confidence: float = 1.0
 
     @property
     def max_attack_mps(self) -> float:
@@ -109,11 +112,12 @@ def _received(r: ArcRow, flights: list[ArcRow]) -> bool:
                for f in flights if f is not r)
 
 
-def describe(rows: list[ArcRow], start: float, end: float) -> RallyPlays:
-    """What happened in one rally."""
+def describe(rows: list[ArcRow], start: float, end: float, rally_confidence: float = 1.0) -> RallyPlays:
+    """What happened in one rally. `rally_confidence` is how sure the rally
+    model is that it was one (`rally_confidences`); it orders plays of a tier."""
     flights = sorted((r for r in rows if r.t1 >= start and r.t0 <= end and r.membership >= ON_COURT),
                      key=lambda r: r.t0)
-    rp = RallyPlays(start, end, flights)
+    rp = RallyPlays(start, end, flights, rally_confidence=rally_confidence)
     falls = [r for r in flights if _falls_fast(r) and r.t0 - start >= SERVE_CLEAR_SEC]
     received = [r for r in falls if _received(r, flights)]
     rp.attacks = [r for r in falls if not any(r is q for q in received)]
@@ -148,14 +152,21 @@ def _strength(mps: float) -> float:
 def _rank(rp: RallyPlays) -> tuple[str, float, float, float | None]:
     """Play; score in [0, 1], a highlight at HIGHLIGHT_MIN_SCORE or more; how
     surely the play is what it is called (the key attack's margin over the
-    threshold, or the number of digs); and the key moment."""
+    threshold, or the number of digs); and the key moment.
+
+    Within a tier, plays order by how sure the rally model is that the rally
+    was one, not by attack speed: for an attack by the camera's side, the
+    speed measured is the set's fall, not the hit. On IMG_8955 the fastest
+    "attack" was a ball thrown while players stood between points.
+    """
+    conf = min(max(rp.rally_confidence, 0.0), 1.0)
     if rp.kill is not None:
         k = _strength(rp.kill.speed)
-        return "kill", 0.80 + 0.15 * k + (0.05 if rp.digs else 0.0), 0.55 + 0.35 * k, rp.kill.t1
+        return "kill", 0.80 + 0.15 * conf + (0.05 if rp.digs else 0.0), 0.55 + 0.35 * k, rp.kill.t1
     if rp.max_attack_mps >= BIG_SPIKE_MPS:
         best = max(rp.attacks, key=lambda a: a.speed)
         k = _strength(best.speed)
-        return "spike", 0.70 + 0.10 * k, 0.55 + 0.35 * k, best.t1
+        return "spike", 0.70 + 0.10 * conf, 0.55 + 0.35 * k, best.t1
     if rp.stuff_block is not None:
         return "block", 0.65, 0.55, rp.stuff_block.t0
     if rp.ace:
@@ -176,11 +187,23 @@ def clip_window(rp: RallyPlays, duration: float) -> Interval:
     return max(0.0, start - PAD_BEFORE), min(duration, rp.end + PAD_AFTER)
 
 
+def rally_confidences(fl: Flights, rallies: list[Interval], weights: dict | None = None) -> list[float]:
+    """Median P(in play) over each rally: how sure the rally model is that it
+    was one."""
+    t, X, names = features(fl)
+    p = in_play_probability(X, names, weights or load_weights())
+    out = []
+    for s, e in rallies:
+        inside = p[(t >= s) & (t <= e)]
+        out.append(float(np.median(inside)) if len(inside) else 0.0)
+    return out
+
+
 def highlight_detections(fl: Flights, rallies: list[Interval]) -> list[dict[str, Any]]:
     """The highlights, best first, as `generate_clips` detections."""
     out: list[dict[str, Any]] = []
-    for s, e in rallies:
-        rp = describe(fl.rows, s, e)
+    for (s, e), conf in zip(rallies, rally_confidences(fl, rallies)):
+        rp = describe(fl.rows, s, e, conf)
         if rp.score < HIGHLIGHT_MIN_SCORE:
             continue
         cs, ce = clip_window(rp, fl.duration)
@@ -200,6 +223,7 @@ def highlight_detections(fl: Flights, rallies: list[Interval]) -> list[dict[str,
                 "attacks": len(rp.attacks),
                 "max_attack_mps": round(rp.max_attack_mps, 1),
                 "digs": rp.digs,
+                "rally_confidence": round(conf, 3),
             },
         })
     out.sort(key=lambda d: -float(d["highlight_score"]))

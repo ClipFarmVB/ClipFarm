@@ -759,6 +759,12 @@ spot. So an attack is a fast fall that nothing rises out of within 0.25s. On
 IMG_8955 and IMG_8944, all 7 hitters' swings among the fast falls passed that
 test, and 10 of the 12 balls that were passed, set or dropped did not.
 
+For an attack by the camera's side, the speed measured is the set's fall, not
+the hit. So within a tier, plays order by how sure the rally model is that the
+rally was one (median P(in play)), not by speed. On IMG_8955 the fastest
+"attack" was a ball thrown while players stood between points: by speed it
+ranked first, and by rally confidence it ranks last of the kills.
+
 The rules were set on IMG_8955 and IMG_8944, then frozen and checked once on
 IMG_8953 and IMG_8943:
 
