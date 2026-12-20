@@ -75,6 +75,8 @@ PAD_BEFORE = 1.0
 PAD_AFTER = 2.0
 
 HIGHLIGHT_MIN_SCORE = 0.5
+CANDIDATE_SCORE = 0.45      # slow attacks and lone digs: listed only under a looser line
+LABELLING_MIN_SCORE = 0.4  # the line that lists candidates and aces for labelling
 
 # Plays map onto the clip action types the product has (`ActionType`); the
 # play itself rides along in the detection's features.
@@ -178,6 +180,14 @@ def _rank(rp: RallyPlays) -> tuple[str, float, float, float | None]:
     if rp.digs >= DEFENCE_MIN_DIGS:
         return ("defence", 0.50 + 0.02 * min(rp.digs, 4), 0.55 + 0.35 * min(rp.digs, 4) / 4,
                 rp.attacks[-1].t1 if rp.attacks else None)
+    # Candidates, below HIGHLIGHT_MIN_SCORE: not highlights by default, but a
+    # looser `min_score` lists them so people can label them and the line can
+    # be fitted rather than set by hand.
+    if rp.attacks:
+        best = max(rp.attacks, key=lambda a: a.speed)
+        return "spike", CANDIDATE_SCORE + 0.04 * _strength(best.speed), 0.55, best.t1
+    if rp.digs:
+        return "defence", CANDIDATE_SCORE - 0.03, 0.55, rp.attacks[-1].t1 if rp.attacks else None
     return "rally", 0.3 * min((rp.end - rp.start) / 20.0, 1.0), 0.0, None
 
 
@@ -203,12 +213,14 @@ def rally_confidences(fl: Flights, rallies: list[Interval], weights: dict | None
     return out
 
 
-def highlight_detections(fl: Flights, rallies: list[Interval]) -> list[dict[str, Any]]:
-    """The highlights, best first, as `generate_clips` detections."""
+def highlight_detections(fl: Flights, rallies: list[Interval],
+                         min_score: float = HIGHLIGHT_MIN_SCORE) -> list[dict[str, Any]]:
+    """The highlights, best first, as `generate_clips` detections. A lower
+    `min_score` (LABELLING_MIN_SCORE) also lists candidates, for labelling."""
     out: list[dict[str, Any]] = []
     for (s, e), conf in zip(rallies, rally_confidences(fl, rallies)):
         rp = describe(fl.rows, s, e, conf)
-        if rp.score < HIGHLIGHT_MIN_SCORE:
+        if rp.score < min_score:
             continue
         cs, ce = clip_window(rp, fl.duration)
         action = ACTION_OF[rp.play]

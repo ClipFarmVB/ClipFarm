@@ -49,7 +49,7 @@ def test_a_fast_fall_that_ends_the_rally_is_a_kill():
 def test_the_same_fall_sent_straight_back_up_is_not_an_attack():
     rows = _rally(10.0, _fall(14.0, speed=13.0), _flight(14.3, rise=2.5, drop=0.0))
     rp = plays.describe(rows, 10.0, 16.0)
-    assert rp.attacks == [] and rp.play == "rally"
+    assert rp.attacks == [] and rp.play != "kill"  # a hard ball received: a defence candidate at most
     assert rp.score < plays.HIGHLIGHT_MIN_SCORE
 
 
@@ -121,3 +121,14 @@ def test_an_ace_is_found_but_not_yet_a_highlight():
     """Every ace the rule found on test2-5 was outside the labelled rallies."""
     rp = plays.describe([_fall(10.1, speed=12.0), _flight(10.9, speed=3.0)], 10.0, 12.5)
     assert rp.play == "ace" and rp.score < plays.HIGHLIGHT_MIN_SCORE
+
+
+def test_a_looser_line_lists_slow_attacks_and_aces_as_candidates_for_labelling():
+    """Below the highlight line, so the product is unchanged; listed only when asked."""
+    slow = _rally(10.0, _fall(14.0, speed=9.0), _flight(14.9, rise=2.0), _flight(16.0), _flight(17.5))
+    ace = [_fall(40.1, speed=12.0), _flight(40.9, speed=3.0)]
+    fl, found = _flights([*slow, *ace]), [(10.0, 19.0), (40.0, 42.5)]
+    assert plays.highlight_detections(fl, found) == []
+    out = plays.highlight_detections(fl, found, min_score=plays.LABELLING_MIN_SCORE)
+    assert sorted(d["features"]["play"] for d in out) == ["ace", "spike"]
+    assert all(plays.LABELLING_MIN_SCORE <= d["highlight_score"] < plays.HIGHLIGHT_MIN_SCORE for d in out)
