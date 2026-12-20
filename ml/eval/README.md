@@ -740,6 +740,64 @@ Not all: on IMG_8943 one held a 3s point (9:02–9:05) and one was the last
 The offline harness (`harness --mode deadtime --offline`) does not run this
 mode: it reads the Modal ball cache, not a dense track. Score it here.
 
+## Play highlights (CF-700)
+
+`highlight_mode="plays"` (off by default) keeps a rally as a highlight only for
+the play in it, ranked kills and big spikes, then stuff blocks and aces, then
+defence (`ml/pipeline/plays.py`). It reads the CF-699 flights and rallies, so
+a clip runs to the end of the same rally the condensed game keeps.
+
+**There are no highlight labels, so there is no score.** What follows is a check
+by eye, by the model that wrote the rules: crops of a second around each
+highlight's key moment, and the wide frame after it. It is not ground truth.
+
+**How an attack reads.** With the camera low and behind the baseline, the top of
+a set is out of frame: the ball falls fast into view and a hitter jumps to meet
+it at the bottom of the fall. A high ball falling to a passer or a setter looks
+the same until its end, where the ball goes straight back up from the same
+spot. So an attack is a fast fall that nothing rises out of within 0.25s. On
+IMG_8955 and IMG_8944, all 7 hitters' swings among the fast falls passed that
+test, and 10 of the 12 balls that were passed, set or dropped did not.
+
+For an attack by the camera's side, the speed measured is the set's fall, not
+the hit. So within a tier, plays order by how sure the rally model is that the
+rally was one (median P(in play)), not by speed. On IMG_8955 the fastest
+"attack" was a ball thrown while players stood between points: by speed it
+ranked first, and by rally confidence it ranks last of the kills.
+
+The rules were set on IMG_8955 and IMG_8944, then frozen and checked once on
+IMG_8953 and IMG_8943:
+
+| game | highlights | the key moment is an attack | not one | unclear |
+|---|---|---|---|---|
+| IMG_8955 (set the rules) | 6 | 5 | 1: not a rally (8:02–8:12.5, players standing while balls are tossed) | 0 |
+| IMG_8944 (set the rules) | 8, 5 looked at | 2, each with a block jump | 1: a ball dropping among standing players (0:26.6) | 2 |
+| IMG_8953 (checked once) | 7 | 5: 4 jumping hitters, 1 into a double block | 0 | 2 |
+| IMG_8943 (checked once) | 10 | 1 | 2: a ball rolling past the camera (8:48.6), a set (1:31.7) | 7, unreadable in a busy gym with two neighbouring courts |
+
+**One check does have labels.** test2–5's rally labels can be trusted, and the
+play rules were not tuned on those games, with one exception: this check is
+what showed the aces to be wrong (see the limits below). Without aces, 18 of 21
+highlights have their key moment inside a labelled rally: kills 11 of 13,
+spikes 5 of 5, defence 2 of 3. That shows the highlight is a rally. It does not
+show the play is a good one.
+
+Read it with these limits:
+
+- **Kill against block is a guess.** The wide frames on IMG_8955 show play
+  stopping after each attack, so the point did end. Whether the attack landed,
+  was blocked or went out is not visible at this size.
+- **Aces are found but are not highlights.** On test2–5, all 4 rallies the
+  rule called aces were outside every labelled rally: a ball served or thrown
+  in dead time. The rally model also deletes most real 1–4s points (see the
+  CF-699 caveats). This needs a serve detector first.
+- **A ball near the camera counts as on court.** Court membership forgives
+  "nearer than the court", because blur inflates a fast ball's radius.
+- **Speeds are image-plane speeds** at the court's scale. An attack straight at
+  the camera, or straight away from it, reads slower than it is.
+
+To print a game's list: `python -m ml.pipeline.plays <dense track .npz>`.
+
 ## Files
 ```
 metrics.py             pure signal math, both modes (unit-tested in ml/tests/)

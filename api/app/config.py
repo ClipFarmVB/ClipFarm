@@ -688,6 +688,15 @@ class Settings(BaseSettings):
     # Tuned on real footage: 0.50 turns a 22-min VOD into ~5 min of clips
     # while keeping verified highlights. Override via env without rebuild.
     highlight_score_threshold: float = 0.50  # Rallies scoring below this are dropped before pose/cutting
+    # CF-700: "plays" picks highlights by the play in them (kills and big
+    # spikes, then stuff blocks and aces, then defence) from the local dense
+    # ball track (ml/pipeline/plays.py), framed on the CF-699 arc rallies, in
+    # place of "rallies": cheer + rally shape over the contact rallies, gated
+    # by highlight_score_threshold. It needs what condense_mode="arcs" needs,
+    # and shares its track; any failure falls back to "rallies" with a warning.
+    # Not the default: there are no highlight labels to score it against yet
+    # (ml/eval/README.md, "Play highlights").
+    highlight_mode: Literal["rallies", "plays"] = "rallies"
 
     # ffmpeg encode/decode threads per cut (CF-224). ffmpeg reads the visible
     # core count, which in a container is the host's — on Render's 16-core hosts
