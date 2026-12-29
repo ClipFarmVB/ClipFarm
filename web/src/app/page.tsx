@@ -1,6 +1,7 @@
 import type { CSSProperties } from "react";
 import type { Metadata } from "next";
 import { LogoMark } from "@/components/LogoMark";
+import { HexCursor } from "@/components/HexCursor";
 import { MoltenBackdrop } from "@/components/MoltenBackdrop";
 import { DemoVideo } from "@/components/landing/DemoVideo";
 import { MockClipCard, type MockClip } from "@/components/landing/MockClipCard";
@@ -154,7 +155,7 @@ function SectionHeading({
 export default function HomePage() {
   return (
     <div>
-      <MoltenBackdrop />
+      <MoltenBackdrop><HexCursor /></MoltenBackdrop>
 
       {/* ── A: Scrolling ticker ─────────────────────────────────── */}
       <div className="-mx-4 overflow-hidden border-b border-border/40 sm:-mx-6 lg:-mx-8" aria-hidden>
