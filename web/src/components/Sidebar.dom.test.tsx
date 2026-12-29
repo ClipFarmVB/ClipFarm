@@ -81,7 +81,7 @@ const escape = () =>
       new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
     );
   });
-const menuOpen = () => !document.getElementById("account-menu")!.hidden;
+const menuOpen = () => document.getElementById("account-menu") !== null;
 
 describe("Sidebar recent games", () => {
   it("lists the five newest known games without requesting anything", async () => {
@@ -192,6 +192,21 @@ describe("Sidebar account menu", () => {
     expect(aside.hasAttribute("role")).toBe(false);
     expect(aside.hasAttribute("inert")).toBe(true);
     expect(document.activeElement).toBe(button("Open navigation"));
+  });
+
+  it("in the drawer, Tab from the last visible control wraps instead of leaving", async () => {
+    // The account trigger is last while its menu is closed. The menu's own
+    // buttons must not be in the DOM then, or the trap lets this Tab through.
+    isDesktop = false;
+    await render();
+    await click(button("Open navigation"));
+    await act(async () => {
+      button("Account").focus();
+      button("Account").dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true }),
+      );
+    });
+    expect(document.activeElement).toBe(host.querySelector('aside a[href="/"]'));
   });
 
   it("closes the drawer on navigate, and the menu with it", async () => {

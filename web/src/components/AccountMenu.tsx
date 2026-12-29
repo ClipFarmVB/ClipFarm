@@ -87,7 +87,7 @@ export function AccountMenu({
         type="button"
         onClick={() => onOpenChange(!open)}
         aria-expanded={open}
-        aria-controls="account-menu"
+        aria-controls={open ? "account-menu" : undefined}
         aria-label={`Account, ${name ?? "signed in"}`}
         className="flex h-12 w-full items-center gap-3 rounded-md px-2 text-left transition-colors duration-150 hover:bg-surface focus-ring aria-expanded:bg-surface-high"
       >
@@ -96,66 +96,70 @@ export function AccountMenu({
         <ChevronsUpDown size={16} strokeWidth={1.75} className="shrink-0 text-muted" />
       </button>
 
-      <div
-        id="account-menu"
-        hidden={!open}
-        className="absolute inset-x-0 bottom-full mb-2 rounded-lg bg-surface-high p-1 shadow-xl"
-      >
-        {/* In full: the trigger truncates it, and with a handle never shows it. */}
-        {user.email && (
-          <p className="px-3 py-2 text-xs text-muted [overflow-wrap:anywhere]">
-            {user.email.split("@")[0]}
-            <wbr />
-            {user.email.slice(user.email.split("@")[0].length)}
-          </p>
-        )}
-        {/* The entry point to your profile (CF-107): the public page once a
-            handle exists, the claim form until then. */}
-        {SOCIAL_ENABLED && (
-          <Link
-            href={hasPublicProfile ? `/u/${me!.username}` : "/settings/profile"}
-            onClick={onNavigate}
+      {/* Unmounted when closed, not `hidden`: the drawer's focus trap counts
+          every button in the DOM, so hidden ones after the trigger would make
+          it think Tab had somewhere left to go and let focus out behind it. */}
+      {open && (
+        <div
+          id="account-menu"
+          className="absolute inset-x-0 bottom-full mb-2 rounded-lg bg-surface-high p-1 shadow-xl"
+        >
+          {/* In full: the trigger truncates it, and with a handle never shows it. */}
+          {user.email && (
+            <p className="px-3 py-2 text-xs text-muted [overflow-wrap:anywhere]">
+              {user.email.split("@")[0]}
+              <wbr />
+              {user.email.slice(user.email.split("@")[0].length)}
+            </p>
+          )}
+          {/* The entry point to your profile (CF-107): the public page once a
+              handle exists, the claim form until then. */}
+          {SOCIAL_ENABLED && (
+            <Link
+              href={hasPublicProfile ? `/u/${me!.username}` : "/settings/profile"}
+              onClick={onNavigate}
+              className={ITEM}
+            >
+              <ItemIcon><UserRound size={16} strokeWidth={1.75} /></ItemIcon>
+              {hasPublicProfile ? "View profile" : "Set up profile"}
+            </Link>
+          )}
+          <button type="button" onClick={toggle} className={ITEM}>
+            <ItemIcon>
+              {theme === "dark" ? <Sun size={16} strokeWidth={1.75} /> : <Moon size={16} strokeWidth={1.75} />}
+            </ItemIcon>
+            {theme === "dark" ? "Light mode" : "Dark mode"}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              // Drop the cached profile first so the next user never sees
+              // the previous one's handle/avatar in the chrome. AuthContext
+              // now clears it too, on any identity change, so this call is
+              // redundant on the sign-out path — kept because it lands
+              // before the `signOut()` round trip rather than after it, and
+              // clearMe is idempotent.
+              //
+              // The games cache is deliberately *not* cleared here as
+              // well, and the asymmetry with clearMe above is the point.
+              // It is cleared in AuthContext when the signed-in identity
+              // changes, which is strictly after the token is revoked.
+              // Clearing it in this handler would run while the old access
+              // token is still valid, and `fetchGames` re-requests on a lost
+              // generation race — that retry would return the outgoing
+              // user's rows and write them into the cache we had just
+              // emptied, reinstating CF-299 from inside its own fix.
+              // `clearMe` has no such hazard because `useMe` never retries.
+              clearMe();
+              void signOut();
+            }}
             className={ITEM}
           >
-            <ItemIcon><UserRound size={16} strokeWidth={1.75} /></ItemIcon>
-            {hasPublicProfile ? "View profile" : "Set up profile"}
-          </Link>
-        )}
-        <button type="button" onClick={toggle} className={ITEM}>
-          <ItemIcon>
-            {theme === "dark" ? <Sun size={16} strokeWidth={1.75} /> : <Moon size={16} strokeWidth={1.75} />}
-          </ItemIcon>
-          {theme === "dark" ? "Light mode" : "Dark mode"}
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            // Drop the cached profile first so the next user never sees
-            // the previous one's handle/avatar in the chrome. AuthContext
-            // now clears it too, on any identity change, so this call is
-            // redundant on the sign-out path — kept because it lands
-            // before the `signOut()` round trip rather than after it, and
-            // clearMe is idempotent.
-            //
-            // The games cache is deliberately *not* cleared here as
-            // well, and the asymmetry with clearMe above is the point.
-            // It is cleared in AuthContext when the signed-in identity
-            // changes, which is strictly after the token is revoked.
-            // Clearing it in this handler would run while the old access
-            // token is still valid, and `fetchGames` re-requests on a lost
-            // generation race — that retry would return the outgoing
-            // user's rows and write them into the cache we had just
-            // emptied, reinstating CF-299 from inside its own fix.
-            // `clearMe` has no such hazard because `useMe` never retries.
-            clearMe();
-            void signOut();
-          }}
-          className={ITEM}
-        >
-          <ItemIcon><LogOut size={16} strokeWidth={1.75} /></ItemIcon>
-          Sign out
-        </button>
-      </div>
+            <ItemIcon><LogOut size={16} strokeWidth={1.75} /></ItemIcon>
+            Sign out
+          </button>
+        </div>
+      )}
     </div>
   );
 }

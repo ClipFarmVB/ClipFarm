@@ -215,12 +215,12 @@ rail appears at `lg`, as today.
   steps back to a `brand-dim` tint (CF-73). Navigation is dimmer than content:
   `muted` text, and exactly one highlighted row, in `fg` on `surface-high` with
   a 2px brand bar on the rail's edge.
-- **Signed-out pages (landing, sign in, sign up) are not in the app shell.**
-  They get a top bar: the logo on the left, *Sign in* (ghost) and *Get
-  started* (secondary) on the right. The top bar never holds the page's
-  primary: on the landing that is the hero's *Get started*, on sign in and
-  sign up it is the form's submit. A rail holding only "Log in" and "Sign up"
-  reads as an unfinished app.
+- **Signed-out visitors are not in the app shell**, on any page. They get a
+  top bar: the logo on the left; the theme toggle, *Log in* (ghost) and *Sign
+  up* (brand-filled, a `brand-dim` tint on `/signup` itself) on the right, at
+  every width, with no drawer (CF-73). Signed-in visitors keep the rail on the
+  landing too. A rail holding only "Log in" and "Sign up" reads as an
+  unfinished app.
 - **Content width: the app's shared wrapper, `max-w-5xl`, for every page**,
   the game page and the landing included. `web/src/app/layout.tsx` wraps every
   page in `mx-auto max-w-5xl px-4 sm:px-6 lg:px-8`, and no card below scopes
@@ -242,8 +242,8 @@ rail appears at `lg`, as today.
   page header: *Upload* on the Library, *Play top plays* on a game, *Upload* in
   an empty state. On the signed-out pages the primary sits in the page, not in
   the top bar: the hero's *Get started* on the landing (see The landing page),
-  the form's submit on sign in and sign up. Everything else is secondary or
-  ghost.
+  the form's submit on sign in and sign up. The top bar's *Sign up* is the one
+  exception. Everything else is secondary or ghost.
 
 ## Components
 
@@ -388,10 +388,9 @@ gate, which would also publish its footage through `GET /games/{id}` and the
 clip listings; and a snapshot of the data committed to `web/`, which goes
 stale and publishes a copy in the repo (decided on #599).
 
-- **Top bar** (see Layout): *Sign in* ghost, *Get started* secondary. No rail.
+- **Top bar** (see Layout): *Log in* ghost, *Sign up* primary. No rail.
 - **Hero:** a `display` headline that only ClipFarm could say, one `body`
-  sentence, and *Get started*, the page's one primary (a brand fill; the top
-  bar's *Get started* is secondary so the two never compete). Beside it, the
+  sentence, and *Get started*, the page's own primary (a brand fill). Beside it, the
   demo game's rally strip at 64px
   with its top plays listed under it (`stat` score, action, timestamp), and
   with footage once cleared.

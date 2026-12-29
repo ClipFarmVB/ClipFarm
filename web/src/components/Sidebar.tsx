@@ -3,11 +3,10 @@
 import { useCallback, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Upload, LayoutGrid, Menu, Sun, Moon, FolderOpen, X } from "lucide-react";
+import { Upload, LayoutGrid, Menu, FolderOpen, X } from "lucide-react";
 import { AccountMenu } from "@/components/AccountMenu";
 import { BrandMark } from "@/components/BrandMark";
 import { useAuth } from "@/contexts/AuthContext";
-import { useTheme } from "@/contexts/ThemeContext";
 import { SOCIAL_ENABLED } from "@/lib/features";
 import { useKnownGames } from "@/lib/gamesCache";
 import { useBodyScrollLockBelowLg } from "@/lib/useBodyScrollLock";
@@ -31,6 +30,10 @@ function CurrentBar() {
   return <span aria-hidden className="absolute inset-y-0 -left-3 w-0.5 bg-brand" />;
 }
 
+/**
+ * Navigation for signed-in users; signed-out visitors get TopBar. SiteNav picks,
+ * and also mounts this while the session resolves, so `user` can be null here.
+ */
 export function Sidebar() {
   const pathname = usePathname();
   // Below lg the sidebar is an off-canvas drawer; from lg it is a permanent
@@ -56,7 +59,6 @@ export function Sidebar() {
   // would miss a tap on the link for the route you are already on.
   const closeOnNavigate = closeDrawer;
   const { user, loading } = useAuth();
-  const { theme, toggle } = useTheme();
   // What some page or the sign-in prefetch already loaded; never a request.
   const recentGames = useKnownGames()?.slice(0, RECENT_GAMES) ?? [];
   // Exactly one row is highlighted: the open game's when it is listed, and
@@ -124,7 +126,7 @@ export function Sidebar() {
         >
           <Menu size={18} />
         </button>
-        <Link href={homeHref} className="group flex items-center gap-2.5">
+        <Link href={homeHref} className="group flex h-11 items-center gap-2.5 rounded-md focus-ring">
           <BrandMark />
         </Link>
       </header>
@@ -179,7 +181,7 @@ export function Sidebar() {
       >
         {/* Logo */}
         <div className="flex h-[52px] shrink-0 items-center border-b border-border">
-          <Link href={homeHref} onClick={closeOnNavigate} className="group flex min-w-0 flex-1 items-center gap-2.5 px-4">
+          <Link href={homeHref} onClick={closeOnNavigate} className="group flex h-11 min-w-0 flex-1 items-center gap-2.5 rounded-md px-4 focus-ring">
             <BrandMark />
           </Link>
           <button
@@ -192,134 +194,109 @@ export function Sidebar() {
           </button>
         </div>
 
-        {user && (
-          <div className="shrink-0 px-3 pt-4">
-            {/* The product's main action, so it is a button above the nav and
-                not a third link in it. On /upload itself it steps back to a
-                tint: the page's own submit is the primary there. */}
-            <Link
-              href="/upload"
-              onClick={closeOnNavigate}
-              aria-current={isActive("/upload") ? "page" : undefined}
-              className={cn(
-                "flex h-11 items-center justify-center gap-2 rounded-md text-sm font-medium focus-ring lg:h-10",
-                "transition-[background-color,scale] duration-150 motion-safe:active:scale-[0.98]",
-                isActive("/upload")
-                  ? "bg-brand-dim text-brand"
-                  : "bg-brand text-on-brand hover:bg-brand-light"
-              )}
-            >
-              <Upload size={16} strokeWidth={1.75} className="shrink-0" />
-              Upload
-            </Link>
-          </div>
-        )}
+        <div className="shrink-0 px-3 pt-4">
+          {/* The product's main action, so it is a button above the nav and
+              not a third link in it. On /upload itself it steps back to a
+              tint: the page's own submit is the primary there. */}
+          <Link
+            href="/upload"
+            onClick={closeOnNavigate}
+            aria-current={isActive("/upload") ? "page" : undefined}
+            className={cn(
+              "flex h-11 items-center justify-center gap-2 rounded-md text-sm font-medium focus-ring lg:h-10",
+              "transition-[background-color,scale] duration-150 motion-safe:active:scale-[0.98]",
+              isActive("/upload")
+                ? "bg-brand-dim text-brand"
+                : "bg-brand text-on-brand hover:bg-brand-light"
+            )}
+          >
+            <Upload size={16} strokeWidth={1.75} className="shrink-0" />
+            Upload
+          </Link>
+        </div>
 
         {/* Navigation */}
         <nav className="flex-1 overflow-y-auto px-3 py-4">
-          {user && (
-            <>
-              <ul className="space-y-1">
-                {NAV_ITEMS.map(({ href, label, icon: Icon }) => {
-                  const active = isActive(href);
-                  const highlighted = active && !onRecentGame;
+          <ul className="space-y-1">
+            {NAV_ITEMS.map(({ href, label, icon: Icon }) => {
+              const active = isActive(href);
+              const highlighted = active && !onRecentGame;
+              return (
+                <li key={href}>
+                  <Link
+                    href={href}
+                    onClick={closeOnNavigate}
+                    // "true" on a game's own page: Library is the section
+                    // you are in, not the page you are on.
+                    aria-current={pathname === href ? "page" : active || undefined}
+                    className={cn(
+                      "group relative flex h-11 items-center gap-3 rounded-md px-3 text-sm focus-ring lg:h-9",
+                      "transition-colors duration-150 active:bg-surface-high",
+                      active ? "font-medium text-foreground" : "text-muted hover:text-foreground",
+                      highlighted ? "bg-surface-high" : "hover:bg-surface"
+                    )}
+                  >
+                    {highlighted && <CurrentBar />}
+                    <Icon
+                      size={16}
+                      strokeWidth={1.75}
+                      className={cn("shrink-0", active && "text-brand")}
+                    />
+                    {label}
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+
+          {/* Last in the scroller, so the list arriving moves nothing. */}
+          {recentGames.length > 0 && (
+            <section aria-labelledby="recent-games" className="mt-6">
+              <h2 id="recent-games" className="px-3 pb-2 text-xs font-medium text-muted">
+                Recent games
+              </h2>
+              <ul>
+                {recentGames.map((game) => {
+                  const href = `/games/${game.id}`;
+                  const current = pathname === href;
                   return (
-                    <li key={href}>
+                    <li key={game.id}>
                       <Link
                         href={href}
                         onClick={closeOnNavigate}
-                        // "true" on a game's own page: Library is the section
-                        // you are in, not the page you are on.
-                        aria-current={pathname === href ? "page" : active || undefined}
+                        aria-current={current ? "page" : undefined}
+                        title={game.title}
                         className={cn(
-                          "group relative flex h-11 items-center gap-3 rounded-md px-3 text-sm focus-ring lg:h-9",
+                          "group relative block rounded-md px-3 py-2 focus-ring",
                           "transition-colors duration-150 active:bg-surface-high",
-                          active ? "font-medium text-foreground" : "text-muted hover:text-foreground",
-                          highlighted ? "bg-surface-high" : "hover:bg-surface"
+                          current ? "bg-surface-high" : "hover:bg-surface"
                         )}
                       >
-                        {highlighted && <CurrentBar />}
-                        <Icon
-                          size={16}
-                          strokeWidth={1.75}
-                          className={cn("shrink-0", active && "text-brand")}
-                        />
-                        {label}
+                        {current && <CurrentBar />}
+                        <span
+                          className={cn(
+                            "block truncate text-sm",
+                            current
+                              ? "font-medium text-foreground"
+                              : "text-muted group-hover:text-foreground"
+                          )}
+                        >
+                          {game.title}
+                        </span>
+                        {/* No processing status: this list can be older
+                            than the page beside it (see useKnownGames). */}
+                        <span className="block truncate text-xs tabular-nums text-muted">
+                          {recentDate(game.created_at)}
+                          {game.is_sample && " · Demo"}
+                          {game.status === "ready" && game.clip_count != null &&
+                            ` · ${game.clip_count} clip${game.clip_count === 1 ? "" : "s"}`}
+                        </span>
                       </Link>
                     </li>
                   );
                 })}
               </ul>
-
-              {/* Last in the scroller, so the list arriving moves nothing. */}
-              {recentGames.length > 0 && (
-                <section aria-labelledby="recent-games" className="mt-6">
-                  <h2 id="recent-games" className="px-3 pb-2 text-xs font-medium text-muted">
-                    Recent games
-                  </h2>
-                  <ul>
-                    {recentGames.map((game) => {
-                      const href = `/games/${game.id}`;
-                      const current = pathname === href;
-                      return (
-                        <li key={game.id}>
-                          <Link
-                            href={href}
-                            onClick={closeOnNavigate}
-                            aria-current={current ? "page" : undefined}
-                            title={game.title}
-                            className={cn(
-                              "group relative block rounded-md px-3 py-2 focus-ring",
-                              "transition-colors duration-150 active:bg-surface-high",
-                              current ? "bg-surface-high" : "hover:bg-surface"
-                            )}
-                          >
-                            {current && <CurrentBar />}
-                            <span
-                              className={cn(
-                                "block truncate text-sm",
-                                current
-                                  ? "font-medium text-foreground"
-                                  : "text-muted group-hover:text-foreground"
-                              )}
-                            >
-                              {game.title}
-                            </span>
-                            {/* No processing status: this list can be older
-                                than the page beside it (see useKnownGames). */}
-                            <span className="block truncate text-xs tabular-nums text-muted">
-                              {recentDate(game.created_at)}
-                              {game.is_sample && " · Demo"}
-                              {game.status === "ready" && game.clip_count != null &&
-                                ` · ${game.clip_count} clip${game.clip_count === 1 ? "" : "s"}`}
-                            </span>
-                          </Link>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                </section>
-              )}
-            </>
-          )}
-
-          {!user && !loading && (
-            <div className="space-y-0.5 pt-1">
-              <Link
-                href="/login"
-                onClick={closeOnNavigate}
-                className="flex items-center gap-2.5 rounded-md px-3 py-2.5 text-[13px] text-muted hover:bg-surface hover:text-foreground transition-all duration-150 lg:py-[7px]"
-              >
-                Log in
-              </Link>
-              <Link
-                href="/signup"
-                onClick={closeOnNavigate}
-                className="flex items-center gap-2.5 rounded-md px-3 py-2.5 text-[13px] text-muted hover:bg-surface hover:text-foreground transition-all duration-150 lg:py-[7px]"
-              >
-                Sign up
-              </Link>
-            </div>
+            </section>
           )}
         </nav>
 
@@ -337,13 +314,11 @@ export function Sidebar() {
               ownsEscape={isDesktop}
             />
           ) : (
-            <button
-              onClick={toggle}
-              className="flex h-11 w-full items-center gap-3 rounded-md px-3 text-sm text-muted transition-colors duration-150 hover:bg-surface hover:text-foreground focus-ring lg:h-9"
-            >
-              {theme === "dark" ? <Sun size={16} strokeWidth={1.75} /> : <Moon size={16} strokeWidth={1.75} />}
-              {theme === "dark" ? "Light mode" : "Dark mode"}
-            </button>
+            // The session is still resolving: hold the row's place.
+            <div aria-hidden className="flex h-12 items-center gap-3 px-2">
+              <span className="h-8 w-8 rounded-full bg-surface-high" />
+              <span className="h-3 w-24 rounded bg-surface-high" />
+            </div>
           )}
         </div>
       </aside>
