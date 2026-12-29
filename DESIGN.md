@@ -209,9 +209,12 @@ rail appears at `lg`, as today.
 ## Layout
 
 - **Signed-in app:** the left rail (220px from `lg`, a drawer below it) holds
-  Library, Upload and Collections, plus the account at the bottom. Navigation is
-  dimmer than content: `muted` text, the current item in `fg` with a 2px brand
-  bar, no background blocks.
+  Upload, Library and Collections, the five most recent games, and the account
+  menu at the bottom (theme and sign out live in it). Upload is a brand-filled
+  button above the nav, since it is where every game starts; on `/upload` it
+  steps back to a `brand-dim` tint (CF-73). Navigation is dimmer than content:
+  `muted` text, and exactly one highlighted row, in `fg` on `surface-high` with
+  a 2px brand bar on the rail's edge.
 - **Signed-out pages (landing, sign in, sign up) are not in the app shell.**
   They get a top bar: the logo on the left, *Sign in* (ghost) and *Get
   started* (secondary) on the right. The top bar never holds the page's
@@ -235,7 +238,7 @@ rail appears at `lg`, as today.
   padding, a layout change to every page, which a later card makes once a
   screen actually needs it. The 16:9 player across the 960px column is 540px
   tall, which is enough.
-- **One primary action per screen**, a brand-filled `Button` at the right of the
+- **One primary action per screen** (the rail's Upload aside), a brand-filled `Button` at the right of the
   page header: *Upload* on the Library, *Play top plays* on a game, *Upload* in
   an empty state. On the signed-out pages the primary sits in the page, not in
   the top bar: the hero's *Get started* on the landing (see The landing page),
