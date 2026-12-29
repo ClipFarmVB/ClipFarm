@@ -6,6 +6,7 @@ import { DemoVideo } from "@/components/landing/DemoVideo";
 import { MockClipCard, type MockClip } from "@/components/landing/MockClipCard";
 import { SampleOutput } from "@/components/landing/SampleOutput";
 import { LandingCtas } from "@/components/landing/LandingCtas";
+import { HeroTilt } from "@/components/landing/HeroTilt";
 
 // The landing page (CF-219). Open to everyone since CF-574: the brand logo
 // links here whether or not you are signed in, and LandingCtas swaps the
@@ -191,7 +192,7 @@ export default function HomePage() {
           under it. The match-ball backdrop (CF-679) now textures the whole page,
           and a second texture on top of it was noise — and the opaque fade cut
           a hard edge across the backdrop's panels. */}
-      <div className="relative -mx-4 sm:-mx-6 lg:-mx-8">
+      <div className="relative -mx-4 sm:-mx-6 lg:-mx-8" data-tilt-area>
         <div className="relative px-4 py-16 sm:px-6 sm:py-20 lg:px-8">
           {/* Two columns from lg: the text takes the larger share and the card
               stack the rest, so the visual scales with the layout and weighs
@@ -244,16 +245,20 @@ export default function HomePage() {
                 (capped so the cards stay card-sized on a wide screen); the
                 cards are placed and sized in percentages of it, and their
                 text is in em, so the whole fan scales together. `text-ms-lg`
-                is the cards' base size here, a step up from the sample grid. */}
-            <div
+                is the cards' base size here, a step up from the sample grid.
+                HeroTilt leans the fan towards the cursor (CF-73). */}
+            <HeroTilt
               className="landing-fade relative hidden aspect-[4/3] w-full max-w-[440px] justify-self-end text-ms-lg lg:block"
               style={{ animationDelay: "0.4s" }}
-              aria-hidden
             >
               {/* Only the front card carries text; the two behind it show
                   their edges and nothing else (CF-681). */}
               {HERO_CLIPS.map(({ pos, floatClass, ...clip }, i) => (
-                <div key={clip.action} style={pos}>
+                <div
+                  key={clip.action}
+                  className="hero-tilt-card"
+                  style={{ ...pos, "--tilt-depth": i } as CSSProperties}
+                >
                   <div className={floatClass}>
                     <MockClipCard
                       {...clip}
@@ -263,7 +268,7 @@ export default function HomePage() {
                   </div>
                 </div>
               ))}
-            </div>
+            </HeroTilt>
 
           </div>
         </div>
