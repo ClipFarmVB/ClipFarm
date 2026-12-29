@@ -49,6 +49,8 @@ ml/eval/results/*_ball_track.json
 *.pth
 *.onnx
 *.mp4
+# ...except the landing page's short loops, which are site assets (CF-73).
+!web/public/landing/*.mp4
 data/
 runs/
 

@@ -53,6 +53,6 @@ export const config = {
   // tunnel (/monitoring) — every browser error event POSTs there and must not
   // trigger a Supabase auth check.
   matcher: [
-    "/((?!_next/static|_next/image|favicon\\.ico|monitoring|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)",
+    "/((?!_next/static|_next/image|favicon\\.ico|monitoring|.*\\.(?:svg|png|jpg|jpeg|gif|webp|mp4)$).*)",
   ],
 };

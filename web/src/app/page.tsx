@@ -82,25 +82,35 @@ const HERO_CLIPS: HeroClip[] = [
 // replaces these with real clips through the same SampleOutput props. The
 // frames are real (CF-687, Nelson's own game, none repeated from the hero);
 // the numbers on them are not.
+//
+// PLACEHOLDER, do not ship: the loops the cards play on hover (CF-73) are all
+// one generated clip that says "PLACEHOLDER". Each needs its own 2-4s cut from
+// the same game and moment as its still before the caption's "real frames" is
+// true of them.
+const PLACEHOLDER_LOOP = "/landing/placeholder-loop.mp4";
 const SAMPLE_CLIPS: MockClip[] = [
   {
     action: "spike", confidence: 94, time: "14:23", duration: "0:06",
     thumbFrom: "from-red-950", thumbSrc: "/landing/sample-spike.jpg",
+    loopSrc: PLACEHOLDER_LOOP,
     dotClass: "bg-red-400", confClass: "text-emerald-500",
   },
   {
     action: "block", confidence: 88, time: "21:07", duration: "0:07",
     thumbFrom: "from-orange-950", thumbSrc: "/landing/sample-block.jpg",
+    loopSrc: PLACEHOLDER_LOOP,
     dotClass: "bg-orange-400", confClass: "text-emerald-500",
   },
   {
     action: "dig", confidence: 87, time: "08:45", duration: "0:05",
     thumbFrom: "from-emerald-950", thumbSrc: "/landing/sample-dig.jpg",
+    loopSrc: PLACEHOLDER_LOOP,
     dotClass: "bg-emerald-400", confClass: "text-amber-500",
   },
   {
     action: "serve", confidence: 79, time: "02:11", duration: "0:08",
     thumbFrom: "from-sky-950", thumbSrc: "/landing/sample-serve.jpg",
+    loopSrc: PLACEHOLDER_LOOP,
     dotClass: "bg-sky-400", confClass: "text-amber-500",
   },
 ];
