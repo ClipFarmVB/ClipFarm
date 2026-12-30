@@ -1,5 +1,10 @@
 @import "tailwindcss";
 
+/* Which navigation the page is laid out for. The class is set before first
+   paint and kept true by SiteNav; see lib/authHint.ts (CF-73). */
+@custom-variant signed-in (&:where(html.signed-in *));
+@custom-variant signed-out (&:where(html:not(.signed-in) *));
+
 @theme {
   --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
 

@@ -12,6 +12,8 @@
  * with pre-write data (CF-63).
  */
 
+import { useSyncExternalStore } from "react";
+
 import { getGames, type Game } from "./api";
 
 const STALE_MS = 30_000; // cache is fresh for 30 seconds
@@ -20,6 +22,18 @@ let _data: Game[] | null = null;
 let _fetchedAt = 0;
 let _promise: Promise<Game[]> | null = null;
 let _generation = 0;
+const _subscribers = new Set<() => void>();
+
+/** The one place `_data` is written, so subscribers hear about every change. */
+function _setData(games: Game[] | null): void {
+  _data = games;
+  // Deferred because the Library calls updateGamesCache from inside a setState
+  // updater, which React runs while rendering: notifying synchronously there
+  // would set state in the sidebar during another component's render.
+  queueMicrotask(() => {
+    for (const notify of _subscribers) notify();
+  });
+}
 
 /**
  * Fetch the games list with stale-response protection: the result is only
@@ -40,7 +54,7 @@ export function fetchGames(): Promise<Game[]> {
     const gen = _generation;
     return getGames().then((games) => {
       if (gen === _generation) {
-        _data = games;
+        _setData(games);
         _fetchedAt = Date.now();
         return games;
       }
@@ -125,7 +139,7 @@ export function getInflightGames(): Promise<Game[]> | null {
 export function clearGamesCache(): void {
   _generation++;
   _promise = null;
-  _data = null;
+  _setData(null);
   _fetchedAt = 0;
 }
 
@@ -133,7 +147,7 @@ export function clearGamesCache(): void {
 export function updateGamesCache(games: Game[]): void {
   _generation++;
   _promise = null;
-  _data = games;
+  _setData(games);
   _fetchedAt = Date.now();
 }
 
@@ -154,7 +168,29 @@ export function addGameToCache(game: Game): void {
   _generation++;
   _promise = null;
   if (_data) {
-    _data = [game, ..._data.filter((g) => g.id !== game.id)];
+    _setData([game, ..._data.filter((g) => g.id !== game.id)]);
     _fetchedAt = Date.now();
   }
+}
+
+function _subscribe(onChange: () => void): () => void {
+  _subscribers.add(onChange);
+  return () => {
+    _subscribers.delete(onChange);
+  };
+}
+
+const _getSnapshot = (): Game[] | null => _data;
+const _getServerSnapshot = (): Game[] | null => null;
+
+/**
+ * The last list anything loaded, or null when nothing has. Never fetches: the
+ * sidebar shows this on every page, and it must not cost a request of its own.
+ *
+ * Unlike `getCachedGames` it ignores the 30s window, so what it returns may be
+ * out of date. Render only what ages well (titles, dates, a finished game's
+ * clip count), not a processing status.
+ */
+export function useKnownGames(): Game[] | null {
+  return useSyncExternalStore(_subscribe, _getSnapshot, _getServerSnapshot);
 }

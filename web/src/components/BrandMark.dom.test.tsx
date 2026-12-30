@@ -18,8 +18,7 @@
 // omits `group` gets a silently dead hover: no type error, no lint warning, no
 // test failure, because `group-hover:` is inert without an ancestor `group` and
 // says nothing about it. These cases make that omission fail here instead, for call sites in
-// Sidebar — every one that exists today, and not the CF-248 case of a third
-// one in another file. A third link inside Sidebar fails `has both of them`,
+// Sidebar; TopBar's, the third (CF-73), has its own case at the end. A third link inside Sidebar fails `has both of them`,
 // so it cannot be added without a deliberate update to this file — it fails
 // four cases, since the length guards below pin the count too.
 //
@@ -39,11 +38,8 @@ vi.mock("next/link", () => ({
     <a href={href} {...rest}>{children}</a>
   ),
 }));
-// Mutable so the brand-link case can render both signed in and signed out;
-// every other case here runs signed in, as the whole file did before CF-219.
-let authUser: { id: string } | null = { id: "u1" };
 vi.mock("@/contexts/AuthContext", () => ({
-  useAuth: () => ({ user: authUser, loading: false, signOut: vi.fn() }),
+  useAuth: () => ({ user: { id: "u1" }, loading: false, signOut: vi.fn() }),
 }));
 vi.mock("@/contexts/ThemeContext", () => ({
   useTheme: () => ({ theme: "light", toggle: vi.fn() }),
@@ -58,6 +54,7 @@ vi.mock("@/lib/useBodyScrollLock", () => ({ useBodyScrollLockBelowLg: vi.fn() })
 
 import { BrandMark, MARK_MASK_SRC } from "@/components/BrandMark";
 import { Sidebar } from "@/components/Sidebar";
+import { TopBar } from "@/components/TopBar";
 
 // React 19 wants this set before `act` runs, and prints "The current testing
 // environment is not configured to support act(...)" at every call without it.
@@ -79,7 +76,6 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   host.remove();
-  authUser = { id: "u1" };
 });
 
 describe("BrandMark", () => {
@@ -219,24 +215,26 @@ describe("Sidebar's BrandMark call sites", () => {
   });
 });
 
-describe("Sidebar's brand link destination", () => {
+describe("the brand link's destination", () => {
   // CF-574: `/` is the landing page for everyone, and the brand link is how
-  // you get back to it, signed in or not.
-  function brandHrefs(): (string | null)[] {
-    act(() => root.render(<Sidebar />));
+  // you get back to it, signed in (the sidebar) or not (the top bar).
+  function brandLinksOf(nav: React.ReactNode) {
+    act(() => root.render(nav));
     return Array.from(host.querySelectorAll("span"))
       .filter((s) => s.textContent === "ClipFarm")
-      .map((s) => s.closest("a")?.getAttribute("href") ?? null);
+      .map((s) => s.closest("a")!);
   }
 
-  it("goes to the landing page when signed in", () => {
-    // CF-574: `/` is open to everyone, and this link is how you get back to it.
-    authUser = { id: "u1" };
-    expect(brandHrefs()).toEqual(["/", "/"]);
+  it("is the landing page when signed in", () => {
+    expect(brandLinksOf(<Sidebar />).map((a) => a.getAttribute("href"))).toEqual(["/", "/"]);
   });
 
-  it("goes to the landing page when signed out", () => {
-    authUser = null;
-    expect(brandHrefs()).toEqual(["/", "/"]);
+  it("is the landing page when signed out, with the same parent classes", () => {
+    const links = brandLinksOf(<TopBar />);
+    expect(links.map((a) => a.getAttribute("href"))).toEqual(["/"]);
+    // The coupling the Sidebar cases above pin, for this third call site.
+    expect(links[0].className.split(/\s+/)).toEqual(
+      expect.arrayContaining(["group", "flex", "gap-2.5"]),
+    );
   });
 });
