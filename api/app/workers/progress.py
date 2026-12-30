@@ -60,6 +60,11 @@ _MODAL_TRACKING_WEIGHT = 27.0
 # (and thus kept-seconds) are known at runtime — see rebudget_final_stage.
 CONDENSE_SECS_PER_KEPT_SEC = 0.5
 
+# The same two stages encoded in parallel on Modal (CF-691): ~20-30 s each on a
+# 31-min game with 13.5 min kept, whose tracking span is ~500 s for 27 units.
+_MODAL_ENCODE_WEIGHT = 1.5
+CONDENSE_SECS_PER_KEPT_SEC_MODAL = 0.04
+
 # Only report on a meaningful change: the frontend polls every ~5s, so
 # sub-percent or sub-2s writes are pure DB churn.
 _MIN_DELTA = 0.01
@@ -67,10 +72,12 @@ _MIN_INTERVAL_SECONDS = 2.0
 
 
 def compute_stage_spans(
-    condense: bool, ball_cache_hit: bool, modal: bool = False
+    condense: bool, ball_cache_hit: bool, modal: bool = False, modal_encode: bool = False
 ) -> dict[str, tuple[float, float]]:
     """Map each stage name to its cumulative (start, end) slice of 0-1."""
     weights = dict(_BASE_WEIGHTS)
+    if modal_encode:
+        weights["cutting_clips"] = weights["condensing"] = _MODAL_ENCODE_WEIGHT
     if not condense:
         weights.pop("condensing")
     if ball_cache_hit:
