@@ -58,6 +58,13 @@ These need opposite fixes, so always compare the two.
 - **AUC = 0.5** means `highlight_score` can't tell highlights from junk; it's the
   metric that moves when scoring weights are tuned.
 
+## Looking at results on any video
+
+`ml.eval.preview` runs detection on one video and writes a page that plays the
+original and jumps to each rally and kept window. It encodes nothing and needs no
+labels. The ball track is saved beside the video, so re-running after a detection
+change takes seconds. See the module docstring for usage.
+
 ## Running it
 
 Both modes need a *processed* game (the model's clips must exist). Run from the
