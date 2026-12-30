@@ -221,6 +221,9 @@ rail appears at `lg`, as today.
   every width, with no drawer (CF-73). Signed-in visitors keep the rail on the
   landing too. A rail holding only "Log in" and "Sign up" reads as an
   unfinished app.
+- **Two things on the landing leave that column** (CF-73): the action strip
+  runs edge to edge, and on a wide screen the hero's card stack grows up to
+  200px into the right margin. Text always keeps the column's left edge.
 - **Content width: the app's shared wrapper, `max-w-5xl`, for every page**,
   the game page and the landing included. `web/src/app/layout.tsx` wraps every
   page in `mx-auto max-w-5xl px-4 sm:px-6 lg:px-8`, and no card below scopes

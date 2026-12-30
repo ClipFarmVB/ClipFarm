@@ -66,7 +66,7 @@ export function MockClipCard({
       <div className={`relative aspect-video bg-gradient-to-br ${thumbFrom} to-zinc-900 flex items-center justify-center`}>
         {thumbSrc && (
           <>
-            <Image src={thumbSrc} alt="" fill sizes="370px" className="object-cover" />
+            <Image src={thumbSrc} alt="" fill sizes="(min-width: 1280px) 504px, 370px" className="object-cover" />
             {loop}
             <div className="absolute inset-0 bg-gradient-to-b from-black/25 via-transparent to-black/35" />
           </>

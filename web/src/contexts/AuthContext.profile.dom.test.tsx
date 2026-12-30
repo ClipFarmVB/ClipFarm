@@ -24,6 +24,10 @@ const mocks = vi.hoisted(() => ({
   initialSession: null as unknown,
 }));
 
+vi.mock("next/navigation", () => {
+  const router = { replace: vi.fn() };
+  return { usePathname: () => "/", useRouter: () => router };
+});
 vi.mock("@/lib/api", () => ({ getMe: mocks.getMe }));
 vi.mock("@/lib/gamesCache", () => ({ clearGamesCache: vi.fn(), prefetchGames: vi.fn() }));
 vi.mock("@/lib/uploadStore", () => ({ resetUploadStore: vi.fn() }));

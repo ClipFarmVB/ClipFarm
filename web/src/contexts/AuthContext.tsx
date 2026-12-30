@@ -1,7 +1,9 @@
 "use client";
 
 import { createContext, useContext, useEffect, useState, useCallback, useRef, type ReactNode } from "react";
+import { usePathname, useRouter } from "next/navigation";
 import { type Session, type User } from "@supabase/supabase-js";
+import { authRedirect } from "@/lib/authRoutes";
 import { createClient } from "@/lib/supabase";
 import { clearGamesCache, prefetchGames } from "@/lib/gamesCache";
 import { resetUploadStore } from "@/lib/uploadStore";
@@ -21,6 +23,15 @@ const AuthContext = createContext<AuthState>({
   signOut: async () => {},
 });
 
+/** Drops this browser's Supabase session, whatever the server says. The names
+ *  are the ones lib/authHint.ts looks for. */
+function forgetSessionCookies() {
+  for (const cookie of document.cookie.split("; ")) {
+    const name = cookie.split("=")[0];
+    if (/^sb-.+-auth-token(\.\d+)?$/.test(name)) document.cookie = `${name}=; path=/; max-age=0`;
+  }
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
   const [loading, setLoading] = useState(true);
@@ -36,6 +47,30 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // "this page is signed out" — and those need opposite handling below.
   const resolvedOnceRef = useRef(false);
 
+  // Nobody signed in may still be looking at a private page (CF-73): it is the
+  // previous person's games. The middleware only sees page requests, and a
+  // sign-out here, in another tab, or by a dead refresh token makes none.
+  // Only after someone *was* signed in on this page: a session that has not
+  // loaded is not a sign-out, and the middleware has already let it in.
+  const router = useRouter();
+  const pathname = usePathname();
+  const wasSignedInRef = useRef(false);
+  const signingOutRef = useRef(false);
+  const signedIn = Boolean(session?.user);
+  useEffect(() => {
+    if (signedIn) {
+      wasSignedInRef.current = true;
+      return;
+    }
+    if (!wasSignedInRef.current) return;
+    // Asked for: home, from any page. Otherwise, and for Back into a private
+    // page afterwards: the login page, which returns them to it.
+    const target = signingOutRef.current ? "/" : authRedirect(pathname, false);
+    signingOutRef.current = false;
+    if (target && target !== pathname) router.replace(target);
+  }, [signedIn, pathname, router]);
+
+  const onSessionRef = useRef<(session: Session | null) => void>(() => {});
   useEffect(() => {
     // Both entry points go through here so the ref's first assignment is
     // correct whichever resolves first.
@@ -80,6 +115,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // request on behalf of nobody.
       if (userId !== null) prefetchGames();
     };
+    onSessionRef.current = onSession;
 
     // Get initial session — kick off the games prefetch immediately so the
     // library page has data ready before the user even navigates there.
@@ -109,8 +145,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const signOut = useCallback(async () => {
-    await supabase.auth.signOut();
-    setSession(null);
+    signingOutRef.current = true;
+    const result = await supabase.auth.signOut().catch((error: unknown) => ({ error }));
+    // Offline, or the auth server is down: Supabase keeps the session, so the
+    // page would look signed out and a reload would bring the account back.
+    if (result?.error) forgetSessionCookies();
+    // Usually a repeat of the SIGNED_OUT event, but a failure sends none.
+    onSessionRef.current(null);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
