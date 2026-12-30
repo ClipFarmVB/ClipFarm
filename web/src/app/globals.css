@@ -1,5 +1,10 @@
 @import "tailwindcss";
 
+/* Which navigation the page is laid out for. The class is set before first
+   paint and kept true by SiteNav; see lib/authHint.ts (CF-73). */
+@custom-variant signed-in (&:where(html.signed-in *));
+@custom-variant signed-out (&:where(html:not(.signed-in) *));
+
 @theme {
   --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
 
@@ -410,10 +415,6 @@ input[type="range"]::-webkit-slider-thumb:hover {
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='27' viewBox='0 0 16 27'%3E%3Cpath d='M8 1L16 5.5V14.5L8 19L0 14.5V5.5ZM8 19V28' fill='none' stroke='rgba(255,255,255,0.075)' stroke-width='1'/%3E%3Cpath d='M8 0L16 4.5V13.5L8 18L0 13.5V4.5ZM8 18V27' fill='none' stroke='rgba(0,0,0,0.45)' stroke-width='1'/%3E%3C/svg%3E");
 }
 
-/* How much brand a HexCursor cell takes at full brightness. Teal glows on
-   near-black and only stains cream, so the themes need different amounts. */
-.hex-cursor       { --hex-lit: 0.3; }
-.dark .hex-cursor { --hex-lit: 0.4; }
 /* Text painted above a canvas loses subpixel antialiasing (Windows, 100%
    scaling), so it would shimmer each time the canvas came and went. Wherever
    HexCursor can run (its HEX_CURSOR_QUERY), the honeycomb is a layer of its
