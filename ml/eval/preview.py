@@ -19,6 +19,11 @@ or api/requirements.txt installed locally):
   # The same video again, after changing detection. No R2, no Modal.
   python -m ml.eval.preview --video previews/<game id>.mp4
 
+  # (With --video and no saved track yet, the tracker still runs: it checks the
+  # R2 track cache, then tracks on local CPU, which needs ROBOFLOW_API_KEY and
+  # took about 30 minutes for a 22-minute game. "No R2, no Modal" holds once the
+  # track is saved.)
+
   # Settings are read as the worker reads them, so env vars try them out:
   CONDENSE_MODE=rules python -m ml.eval.preview --video previews/<game id>.mp4
 
@@ -58,6 +63,21 @@ class Preview:
     built_by: str
     contacts: int
     positions: int
+    # Why a real run would ship no condensed video, or "" when it would ship one.
+    no_condense: str = ""
+
+
+def no_condense_reason(keep: list[Interval], abstained: bool, duration: float) -> str:
+    """process_game_task's test for encoding a condensed cut, as a reason it would not."""
+    from app.workers.tasks import CONDENSE_MIN_TRIM_FRACTION, _worth_condensing
+
+    if not keep:
+        return "no play found"
+    if abstained:
+        return "abstained: ball track too sparse to judge"
+    if not _worth_condensing(sum(e - s for s, e in keep), duration):
+        return f"trims under {CONDENSE_MIN_TRIM_FRACTION:.0%}"
+    return ""
 
 
 def _import_app() -> None:
@@ -111,6 +131,7 @@ def detect(video: Path, r2_key: str = "") -> Preview:
     from app.workers.tasks import _build_condense_windows
     from ml.pipeline.audio import compute_audio_energy, score_cheers
     from ml.pipeline.ball import contacts_to_rallies, filter_static_sites, find_contacts
+    from ml.pipeline.dead_time import Abstained
     from ml.pipeline.score import score_highlights
 
     cap = cv2.VideoCapture(str(video))
@@ -141,6 +162,7 @@ def detect(video: Path, r2_key: str = "") -> Preview:
         settings.condense_mode, contacts, positions, duration, frame_h, settings,
     )
     gate = settings.highlight_score_threshold
+    windows = [(float(s), float(e)) for s, e in keep]
     return Preview(
         duration=duration,
         rallies=[
@@ -148,8 +170,9 @@ def detect(video: Path, r2_key: str = "") -> Preview:
                   float(d["highlight_score"]), d["highlight_score"] >= gate)
             for d in rallies
         ],
-        keep=[(float(s), float(e)) for s, e in keep],
+        keep=windows,
         built_by=built_by, contacts=len(contacts), positions=len(positions),
+        no_condense=no_condense_reason(windows, isinstance(keep, Abstained), duration),
     )
 
 
@@ -178,6 +201,16 @@ def build_html(name: str, video_src: str, p: Preview) -> str:
     keep_row = _blocks(
         [(s, e, "keep", f"{_ts(s)}-{_ts(e)} kept") for s, e in p.keep], p.duration,
     )
+    if p.no_condense:
+        condensed = (f"No condensed video ({html.escape(p.no_condense)}; {len(p.keep)} windows "
+                     f"covering {_ts(kept)} of {_ts(p.duration)}, built by {html.escape(p.built_by)}).")
+        keep_label = "Keep-windows (a real run would not encode these)"
+        toggle = "disabled"
+    else:
+        condensed = (f"Condensed video keeps {_ts(kept)} of {_ts(p.duration)}\n"
+                     f"({len(p.keep)} windows, built by {html.escape(p.built_by)}).")
+        keep_label = "Kept in the condensed video"
+        toggle = ""
     rows = "".join(
         f"<tr data-t='{r.start:.2f}' class='{'' if r.clipped else 'dim'}'>"
         f"<td><button data-t='{r.start:.2f}'>{_ts(r.start)}</button></td>"
@@ -202,13 +235,13 @@ td,th{{text-align:left;padding:4px 8px;border-bottom:1px solid #e3e6eb}}
 cursor:pointer;text-decoration:underline}}
 </style></head><body>
 <h1>{html.escape(name)}</h1>
-<p class="sub">{len(clips)} clips from {len(p.rallies)} rallies. Condensed video keeps {_ts(kept)} of {_ts(p.duration)}
-({len(p.keep)} windows, built by {html.escape(p.built_by)}). {p.contacts} contacts, {p.positions} ball positions.</p>
+<p class="sub">{len(clips)} clips from {len(p.rallies)} rallies. {condensed}
+{p.contacts} contacts, {p.positions} ball positions.</p>
 <video id="v" controls preload="metadata" src="{html.escape(video_src, quote=True)}"></video>
-<p><label><input type="checkbox" id="skip"> Play only what the condensed video keeps</label></p>
+<p><label><input type="checkbox" id="skip" {toggle}> Play only what the condensed video keeps</label></p>
 <div class="lab">Rallies (blue becomes a clip, grey scores too low)</div>
 <div class="row">{rally_row}<i class="now"></i></div>
-<div class="lab">Kept in the condensed video</div>
+<div class="lab">{keep_label}</div>
 <div class="row">{keep_row}<i class="now"></i></div>
 <table><thead><tr>
 <th>Start</th><th>Length</th><th>Action</th><th>Score</th><th>Result</th></tr></thead>
@@ -248,7 +281,9 @@ def main(argv: list[str] | None = None) -> None:
     page = video.with_name(video.name + ".preview.html")
     page.write_text(build_html(video.name, quote(video.name), preview), encoding="utf-8")
     clips = sum(r.clipped for r in preview.rallies)
-    print(f"{clips} clips from {len(preview.rallies)} rallies, {len(preview.keep)} keep-windows: {page}")
+    condensed = f"no condensed video ({preview.no_condense})" if preview.no_condense else (
+        f"{len(preview.keep)} keep-windows")
+    print(f"{clips} clips from {len(preview.rallies)} rallies, {condensed}: {page}")
 
 
 if __name__ == "__main__":

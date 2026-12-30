@@ -81,3 +81,44 @@ def test_a_track_from_other_tracking_code_is_not_reused(tmp_path, tracker):
     preview.load_or_track(video, "", 20)
 
     assert len(tracker) == 2
+
+
+@pytest.fixture
+def worker_condense_test(monkeypatch):
+    """The worker's encode test, without importing the worker's dependencies."""
+    tasks = types.ModuleType("app.workers.tasks")
+    tasks.CONDENSE_MIN_TRIM_FRACTION = 0.02
+    tasks._worth_condensing = lambda kept, duration: kept < duration * (1.0 - 0.02)
+    for name, mod in (("app", types.ModuleType("app")),
+                      ("app.workers", types.ModuleType("app.workers")),
+                      ("app.workers.tasks", tasks)):
+        monkeypatch.setitem(sys.modules, name, mod)
+
+
+def test_a_cut_a_real_run_would_not_encode_is_not_reported_as_a_condensed_video(
+    worker_condense_test,
+):
+    whole = [(0.0, 1860.0)]
+    assert preview.no_condense_reason(whole, True, 1860.0).startswith("abstained")
+    assert preview.no_condense_reason([(0.0, 1850.0)], False, 1860.0) == "trims under 2%"
+    assert preview.no_condense_reason([], False, 1860.0) == "no play found"
+    assert preview.no_condense_reason([(0.0, 900.0)], False, 1860.0) == ""
+
+    reason = preview.no_condense_reason(whole, True, 1860.0)
+    page = preview.build_html("x", "x", _preview(
+        duration=1860.0, rallies=[], keep=whole, no_condense=reason,
+    ))
+    assert "Condensed video keeps" not in page
+    assert "No condensed video (abstained: ball track too sparse to judge;" in page
+    assert 'id="skip" disabled' in page
+
+
+def test_the_condense_reason_matches_the_worker(worker_condense_test):
+    """The stub above copies the worker's rule; fail if the worker's changes."""
+    import ast
+    src = (preview.REPO / "api/app/workers/tasks.py").read_text()
+    tree = ast.parse(src)
+    consts = {t.id: n.value.value for n in tree.body if isinstance(n, ast.Assign)
+              for t in n.targets if isinstance(t, ast.Name) and isinstance(n.value, ast.Constant)}
+    assert consts["CONDENSE_MIN_TRIM_FRACTION"] == 0.02
+    assert "return kept_seconds < video_duration * (1.0 - CONDENSE_MIN_TRIM_FRACTION)" in src
