@@ -105,6 +105,7 @@ for the fallback. It has no effect on Modal's encodes, which use their own
 thread count in `ml/modal_encode.py`. To change it, edit that line and
 redeploy.
 
+## Operating it
 
 ```bash
 ssh -i ~/.ssh/clipfarm-prod.pem ubuntu@<box ip>
