@@ -123,7 +123,9 @@ def test_modal_dying_midway_keeps_what_finished(world):
 
     assert world.local == [[0.0, 10.0]]
     assert len(rows) == 3
-    assert seen == sorted(seen) and seen[-1] == pytest.approx(1.0)
+    # The local fallback's progress is rebased onto what Modal already covered.
+    base = 1 / 3
+    assert seen == pytest.approx([base, base + (1 - base) * 0.7, base + (1 - base) * 0.85, 1.0])
 
 
 def test_flag_off_never_touches_modal(world):

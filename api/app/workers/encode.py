@@ -5,6 +5,10 @@ Two routes to the same files in R2: Modal, which encodes every segment side by
 side, and this machine, one segment at a time. Modal is tried when the caller
 says so, and whatever it does not deliver is encoded here, so an outage costs
 time and never clips.
+
+If the connection to Modal drops midway, containers still running may finish
+uploading clips the worker then re-cuts under new ids. Those objects belong to
+no row, so deleting the game leaves them in R2: rare, and only storage.
 """
 from __future__ import annotations
 
