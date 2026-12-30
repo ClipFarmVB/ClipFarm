@@ -3,10 +3,11 @@ Modal CPU deployment for clip cutting and the condensed video (CF-691).
 
 Encoding was ~94% of processing time on the 2-vCPU production box, because it
 cut every clip and keep-window one after another. Each is independent, so here
-they run side by side. Benchmarked on the game from CF-691 (31 min of 1080p60,
-42 clips, 59 windows, 13.5 min kept): ~30 s for everything at cpu=4, billed
-$0.085. cpu=2 took ~40 s, cpu=8 ~30 s for more core-seconds. With uploads and
-the two stages run in turn, as the worker does, it took 79 s.
+they run side by side. Measured on the game from CF-691 (31 min of 1080p60, 42
+clips, 59 windows, 13.3 min kept), uploads included and the two stages in turn
+as the worker runs them: 60-79 s over three runs, billed $0.11 with SCALEDOWN
+as below. Encoding alone took ~30 s at cpu=4, ~40 s at cpu=2, and no less at
+cpu=8.
 
 The ffmpeg command lines are ml.pipeline.clip's own, so this changes where the
 work runs and not what comes out.
@@ -37,6 +38,9 @@ THREADS = 8
 # Caps one deployment's fan-out, and with it the spend a burst of games can
 # reach. Extra segments queue.
 MAX_CONTAINERS = 50
+# Seconds an idle container is kept, and billed. At Modal's default of 60, fifty
+# of them idling after a game cost as much as the encoding did.
+SCALEDOWN = 2
 # A keep-window has no maximum length; a long 4K one still has to fit.
 TIMEOUT = 1800
 
@@ -54,6 +58,7 @@ def _put(path, url: str, content_type: str) -> None:
 
 @app.function(
     image=image, cpu=CPU, memory=2048, timeout=TIMEOUT, retries=1, max_containers=MAX_CONTAINERS,
+    scaledown_window=SCALEDOWN,
 )
 def cut_clip(
     index: int, video_url: str, start: float, end: float, clip_put_url: str, thumb_put_url: str,
@@ -85,6 +90,7 @@ def cut_clip(
 
 @app.function(
     image=image, cpu=CPU, memory=2048, timeout=TIMEOUT, retries=1, max_containers=MAX_CONTAINERS,
+    scaledown_window=SCALEDOWN,
 )
 def cut_part(index: int, video_url: str, start: float, end: float) -> tuple[int, bytes]:
     """Encode one keep-window and hand the bytes to build_condensed."""
