@@ -29,6 +29,8 @@
 # game fails outright rather than inventing clips. Deploy both Modal apps first:
 #   modal deploy ml/modal_app.py     # ball tracking (CF-11)
 #   modal deploy ml/modal_pose.py    # pose (CF-164)
+# Optional: encode on Modal too, with MODAL_ENCODE_ENABLED=true in .env.docker.
+#   modal deploy ml/modal_encode.py  # clips + condensed video (CF-691)
 #
 # CF-685 — THE WHOLE SITE, NOT ONLY THE BACKEND. Production moved off Render to a
 # single AWS Lightsail box, so this file now also runs the web app (a production

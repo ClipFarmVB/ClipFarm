@@ -998,7 +998,8 @@ def process_game_task(self, game_id: str, raw_video_url: str, condense: bool = F
         sync_settle_upload_charge,
     )
     from app.workers.progress import (
-        GameProgress, compute_stage_spans, CONDENSE_SECS_PER_KEPT_SEC,
+        GameProgress, compute_stage_spans,
+        CONDENSE_SECS_PER_KEPT_SEC, CONDENSE_SECS_PER_KEPT_SEC_MODAL,
     )
     from app.workers.locks import GameLock, LockLost, LockNotSessionScoped
     from app.config import settings as _cfg
@@ -1238,10 +1239,12 @@ def process_game_task(self, game_id: str, raw_video_url: str, condense: bool = F
                 _os.environ.get("ROBOFLOW_API_KEY")
                 and s3.object_exists(_ball_cache_key(video_md5, sample_every))
             )
+            encode_on_modal = _cfg.modal_encode_enabled and _will_attempt_modal(r2_key)
             progress = GameProgress(
                 compute_stage_spans(
                     condense, ball_cache_hit,
                     modal=_will_attempt_modal(r2_key),
+                    modal_encode=encode_on_modal,
                 ),
                 write=lambda p, stage: sync_set_game_progress(gid, p, stage),
             )
@@ -1397,45 +1400,12 @@ def process_game_task(self, game_id: str, raw_video_url: str, condense: bool = F
             except Exception as audio_err:
                 logger.warning("Audio weighting failed (%s) — using unweighted", audio_err)
 
-            from ml.pipeline.clip import generate_clips
+            from app.workers.encode import build_and_upload_condensed, cut_and_upload_clips
             progress.stage("cutting_clips")
-            # Cutting and uploading share this stage's span: ffmpeg cuts are
-            # the bulk of it, uploads the tail.
-            clips_data = generate_clips(
-                str(local_video), detections, tmp,
-                on_progress=lambda f: progress.update(f * 0.7),
-                threads=app_settings.ffmpeg_threads,
+            rows = cut_and_upload_clips(
+                local_video, r2_key, detections, gid, tmp,
+                use_modal=encode_on_modal, on_progress=progress.update,
             )
-
-            # ── 3. Upload clips and thumbnails, save to DB ────────────────
-            rows = []
-            for upload_idx, cd in enumerate(clips_data):
-                clip_id = uuid.uuid4()
-                clip_url = s3.upload_file(
-                    cd["clip_path"],
-                    s3.clip_key(gid, clip_id),
-                    "video/mp4",
-                )
-                thumb_url = None
-                if cd.get("thumb_path"):
-                    thumb_url = s3.upload_file(
-                        cd["thumb_path"],
-                        s3.thumbnail_key(gid, clip_id),
-                        "image/jpeg",
-                    )
-                rows.append({
-                    "id": clip_id,
-                    "game_id": gid,
-                    "action_type": cd["action"],
-                    "confidence": cd["confidence"],
-                    "highlight_score": cd.get("highlight_score"),
-                    "start_time": cd["start"],
-                    "end_time": cd["end"],
-                    "clip_url": clip_url,
-                    "thumbnail_url": thumb_url,
-                    "labels": cd.get("labels", []),
-                })
-                progress.update(0.7 + 0.3 * (upload_idx + 1) / len(clips_data))
             _lap("cutting_clips")  # incl audio_weighting (~0) + clip uploads
 
             # The game can be deleted during this long-running job. If it's gone,
@@ -1486,7 +1456,6 @@ def process_game_task(self, game_id: str, raw_video_url: str, condense: bool = F
                         Abstained,
                         active_windows_from_detections,
                     )
-                    from ml.pipeline.clip import generate_condensed_video
 
                     if ball_ok:
                         windows, built_by = _build_condense_windows(
@@ -1535,15 +1504,14 @@ def process_game_task(self, game_id: str, raw_video_url: str, condense: bool = F
                         # known: its cost tracks kept footage, not video length,
                         # so the static weight can be well off (29-43% observed).
                         progress.rebudget_final_stage(
-                            "condensing", kept_seconds * CONDENSE_SECS_PER_KEPT_SEC,
+                            "condensing", kept_seconds * (
+                                CONDENSE_SECS_PER_KEPT_SEC_MODAL if encode_on_modal
+                                else CONDENSE_SECS_PER_KEPT_SEC
+                            ),
                         )
-                        condensed_path, condensed_duration = generate_condensed_video(
-                            str(local_video), windows, tmp,
-                            on_progress=progress.update,
-                            threads=app_settings.ffmpeg_threads,
-                        )
-                        condensed_url = s3.upload_file(
-                            condensed_path, s3.condensed_key(gid), "video/mp4",
+                        condensed_url, condensed_duration = build_and_upload_condensed(
+                            local_video, r2_key, windows, gid, tmp,
+                            use_modal=encode_on_modal, on_progress=progress.update,
                         )
                         # Condensing runs after the clip-save checkpoint and takes
                         # minutes of its own, so re-check: sync_set_condensed_result

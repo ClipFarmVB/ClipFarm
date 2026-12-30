@@ -74,6 +74,37 @@ cannot run without stops the deploy with its name.
 Backend secrets reach only `api` and `worker`. The web container gets none of
 them — its public values are baked in at build.
 
+## Encoding on Modal (CF-691, off by default)
+
+On this 2-vCPU box, encoding is most of a game's processing time: the worker
+cuts every clip and condensed-video window one after another. The worker can
+instead send that work to Modal, which encodes every segment in parallel
+(`ml/modal_encode.py`). It ships **off**, and production encodes on the box
+until someone turns it on.
+
+To turn it on:
+
+1. From your machine, with Modal credentials for the ClipFarm workspace:
+   `modal deploy ml/modal_encode.py` (app `clipfarm-encode`).
+2. On the box, in `~/clipfarm/shared/.env.docker`:
+   `MODAL_ENCODE_ENABLED=true`. The worker already has `MODAL_TOKEN_ID` and
+   `MODAL_TOKEN_SECRET` for ball tracking.
+3. Redeploy (see Deploying above).
+
+To turn it off, set it back to `false` and redeploy. Leaving the Modal app
+deployed costs nothing while it is idle.
+
+With it on, a clip Modal fails to deliver is cut on the box, and a failed
+condensed build is redone on the box. An outage, or a flag turned on before the
+deploy, makes a game slower, not wrong.
+
+**`FFMPEG_THREADS`** is set in `docker-compose.prod.yml` itself, not in
+`.env.docker`: the worker's value is pinned there (`"4"`, carried over from the
+old VPS). It governs encoding on the box, so it still matters with Modal on,
+for the fallback. It has no effect on Modal's encodes, which use their own
+thread count in `ml/modal_encode.py`. To change it, edit that line and
+redeploy.
+
 ## Operating it
 
 ```bash

@@ -1094,6 +1094,10 @@ class Settings(BaseSettings):
     # Modal
     modal_token_id: str = ""
     modal_token_secret: str = ""
+    # Encode clips and the condensed video in parallel on Modal instead of one
+    # at a time on the worker (CF-691). Needs `modal deploy ml/modal_encode.py`
+    # first; without the deploy, or the tokens, the worker encodes as before.
+    modal_encode_enabled: bool = False
 
     # Error monitoring (Sentry — CF-89). Empty DSN = disabled (local/dev default).
     # The same DSN is shared by the api and worker processes; the web app uses
