@@ -28,7 +28,7 @@ import Image from "next/image";
  * `loop` is the moving version of that frame (CF-73). It is drawn over the
  * still and under the scrim, so the badges read the same while it plays, and
  * `playing` fades the play glyph off the action. The card only draws them:
- * SampleOutput decides when.
+ * SampleOutput and HeroClipCard decide when.
  */
 export interface MockClip {
   action: string;

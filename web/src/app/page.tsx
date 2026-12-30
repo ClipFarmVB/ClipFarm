@@ -6,6 +6,7 @@ import { DemoVideo } from "@/components/landing/DemoVideo";
 import { MockClipCard, type MockClip } from "@/components/landing/MockClipCard";
 import { SampleOutput } from "@/components/landing/SampleOutput";
 import { LandingCtas } from "@/components/landing/LandingCtas";
+import { HeroClipCard } from "@/components/landing/HeroClipCard";
 import { HeroTilt } from "@/components/landing/HeroTilt";
 
 // The landing page (CF-219). Open to everyone since CF-574: the brand logo
@@ -44,6 +45,12 @@ const HEADLINE = [
 ];
 
 // ─── C: Hero card stack ───────────────────────────────────────────
+// PLACEHOLDER, do not ship: the loops the hero and sample cards play on hover (CF-73)
+// are all one generated clip that says "PLACEHOLDER". Each needs its own 2-4s cut from
+// the same game and moment as its still before the caption's "real frames" is
+// true of them.
+const PLACEHOLDER_LOOP = "/landing/placeholder-loop.mp4";
+
 interface HeroClip extends MockClip {
   /** Offsets and width as percentages of the stack, so the fan scales with it. */
   pos: CSSProperties;
@@ -72,6 +79,7 @@ const HERO_CLIPS: HeroClip[] = [
   {
     action: "spike", confidence: 94, time: "14:23", duration: "0:06",
     thumbFrom: "from-red-950", thumbSrc: "/landing/hero-spike.jpg",
+    loopSrc: PLACEHOLDER_LOOP,
     dotClass: "bg-red-400", confClass: "text-emerald-500",
     pos: { position: "absolute", top: 0, left: 0, width: "84%", zIndex: 30 },
     floatClass: "float-a",
@@ -83,12 +91,6 @@ const HERO_CLIPS: HeroClip[] = [
 // replaces these with real clips through the same SampleOutput props. The
 // frames are real (CF-687, Nelson's own game, none repeated from the hero);
 // the numbers on them are not.
-//
-// PLACEHOLDER, do not ship: the loops the cards play on hover (CF-73) are all
-// one generated clip that says "PLACEHOLDER". Each needs its own 2-4s cut from
-// the same game and moment as its still before the caption's "real frames" is
-// true of them.
-const PLACEHOLDER_LOOP = "/landing/placeholder-loop.mp4";
 const SAMPLE_CLIPS: MockClip[] = [
   {
     action: "spike", confidence: 94, time: "14:23", duration: "0:06",
@@ -252,7 +254,8 @@ export default function HomePage() {
               style={{ animationDelay: "0.4s" }}
             >
               {/* Only the front card carries text; the two behind it show
-                  their edges and nothing else (CF-681). */}
+                  their edges and nothing else (CF-681). It also plays its
+                  loop while the mouse is over it (CF-73). */}
               {HERO_CLIPS.map(({ pos, floatClass, ...clip }, i) => (
                 <div
                   key={clip.action}
@@ -260,11 +263,11 @@ export default function HomePage() {
                   style={{ ...pos, "--tilt-depth": i } as CSSProperties}
                 >
                   <div className={floatClass}>
-                    <MockClipCard
-                      {...clip}
-                      className="w-full"
-                      edgesOnly={i < HERO_CLIPS.length - 1}
-                    />
+                    {i === HERO_CLIPS.length - 1 ? (
+                      <HeroClipCard {...clip} />
+                    ) : (
+                      <MockClipCard {...clip} className="w-full" edgesOnly />
+                    )}
                   </div>
                 </div>
               ))}
