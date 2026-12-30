@@ -699,3 +699,61 @@ describe("the header count after a delete (CF-300)", () => {
     expect(getClips).toHaveBeenCalledTimes(clipFetches);
   });
 });
+
+describe("clips while the condensed video is built (CF-701)", () => {
+  // The worker saves the clips and then enters `condensing`.
+  const condensingGame = {
+    ...processingGame,
+    clip_count: 2,
+    progress: 0.6,
+    progress_stage: "condensing",
+    condense_requested: true,
+    condensed_video_url: null,
+  } as unknown as Game;
+
+  async function tick() {
+    await act(async () => { vi.advanceTimersByTime(POLL_MS); });
+    await act(async () => {});
+  }
+
+  it("shows the clips during condensing, and keeps polling to the finished video", async () => {
+    getGame
+      .mockResolvedValueOnce(condensingGame)
+      .mockResolvedValueOnce({
+        ...game, condense_requested: true, condensed_video_url: "https://example.test/condensed.mp4",
+      });
+    await render();
+
+    expect(renderedClipIds()).toEqual(["c1", "c2"]);
+    expect(host.textContent).toContain("Your clips are ready. Still building the condensed video.");
+    // Not yet a verdict on a video that is still being made.
+    expect(host.textContent).not.toContain("No condensed video for this game");
+    const clipFetches = getClips.mock.calls.length;
+
+    await tick();
+
+    expect(host.textContent).not.toContain("Still building the condensed video");
+    expect(host.textContent).toContain("Dead time removed");
+    // The grid someone may be using is not refetched under them.
+    expect(getClips).toHaveBeenCalledTimes(clipFetches);
+  });
+
+  it("fetches no clips in the stages before they are saved", async () => {
+    getGame.mockResolvedValue({ ...processingGame, progress_stage: "cutting_clips" });
+    await render();
+
+    expect(getClips).not.toHaveBeenCalled();
+    expect(host.textContent).toContain("Cutting clips");
+  });
+
+  it("says when it cannot get an update", async () => {
+    getGame.mockResolvedValueOnce(condensingGame).mockRejectedValue(new TypeError("Failed to fetch"));
+    await render();
+    await tick();
+    await tick();
+    await tick();
+
+    expect(host.querySelector('[role="status"]')?.textContent).toContain("Can't get an update right now");
+    expect(renderedClipIds()).toEqual(["c1", "c2"]);
+  });
+});
