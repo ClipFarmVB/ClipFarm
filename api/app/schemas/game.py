@@ -47,6 +47,20 @@ class GameOut(BaseModel):
         return False if v is None else v
 
 
+class GameListOut(GameOut):
+    """A game as the Library lists it: `GameOut` plus what draws its picture.
+
+    Only the list carries these (CF-581). The game page loads the clips
+    themselves, so there they would be a second copy of the same thing.
+    """
+
+    # The best play's thumbnail, presigned. Null when no kept clip has one.
+    poster_url: str | None = None
+    # `[start, end, score]` per kept clip, in seconds and in time order. The
+    # score is 0-1, or null for a clip that was never scored.
+    rally_marks: list[tuple[float, float, float | None]] = []
+
+
 class GameCreate(BaseModel):
     title: str
 

@@ -98,6 +98,9 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
 // ─── Games ────────────────────────────────────────────────────────────────────
 
+/** `[start, end, score]`: seconds, seconds, and 0-1 or null when never scored. */
+export type RallyMark = [number, number, number | null];
+
 export interface Game {
   id: string;
   title: string;
@@ -126,6 +129,10 @@ export interface Game {
   // Credit for the demo footage, frozen onto the copy when it was made. Null
   // on ordinary games. Operator text that may hold a URL: render as text only.
   sample_credit?: string | null;
+  // The Library's picture of the game (CF-581). Only the list sends these, so
+  // a game from any other call, a finished upload included, has neither.
+  poster_url?: string | null;
+  rally_marks?: RallyMark[];
 }
 
 export function getGames(): Promise<Game[]> {

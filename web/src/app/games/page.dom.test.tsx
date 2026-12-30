@@ -348,8 +348,9 @@ describe("Library while an upload finishes (CF-70)", () => {
     await act(async () => { root.render(<GamesPage />); });
 
     expect(fetchGames).toHaveBeenCalledTimes(1);
+    // A finished game carries no status word, so "Queued" going is the change.
+    expect(host.querySelector('a[href="/games/uploaded"]')).not.toBeNull();
     expect(host.textContent).not.toContain("Queued");
-    expect(host.textContent).toContain("Ready");
   });
 
   it("on a cold cache, reuses a request already in flight when the upload lands", async () => {
@@ -397,5 +398,73 @@ describe("Library polling", () => {
 
     expect(host.textContent).not.toContain("Network down");
     expect(host.textContent).toContain("Processing");
+  });
+});
+
+describe("Library layout (CF-581)", () => {
+  const played = (id: string, extra: Partial<Game> = {}): Game => ({
+    ...game(id, "ready"),
+    clip_count: 2,
+    original_duration: 1864,
+    poster_url: `https://r2.example/${id}.jpg?sig=1`,
+    rally_marks: [[10, 20, 0.5], [30, 40, 0.94]],
+    ...extra,
+  });
+  const newest = () => host.querySelector('section[aria-label="Newest game"]');
+  const show = async (games: Game[]) => {
+    authUser = { id: "layout" };
+    fetchGames.mockResolvedValue(games);
+    await act(async () => { root.render(<GamesPage />); });
+  };
+
+  it("leads with the newest finished game and lists the rest once each", async () => {
+    await show([game("busy", "processing"), played("new"), played("old")]);
+    expect(newest()?.textContent).toContain("new");
+    expect(newest()?.textContent).toContain("31:04");
+    expect(newest()?.textContent).toContain("94");
+    const rows = Array.from(host.querySelectorAll("li")).map((li) => li.textContent);
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toContain("busy");
+    expect(rows[1]).toContain("old");
+  });
+
+  it("leads with the user's own game over a newer demo copy", async () => {
+    await show([played("demo", { is_sample: true }), played("mine")]);
+    expect(newest()?.textContent).toContain("mine");
+  });
+
+  it("has no lead card when no game has plays to show", async () => {
+    await show([game("busy", "processing"), played("empty", { rally_marks: [], poster_url: null, clip_count: 0 })]);
+    expect(newest()).toBeNull();
+    expect(host.querySelectorAll("li")).toHaveLength(2);
+    expect(host.querySelector("img")).toBeNull();
+    expect(host.textContent).toContain("No clips");
+  });
+
+  it("does not download a picture again because its link was re-signed", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    try {
+      await show([game("busy", "processing"), played("new")]);
+      const src = () => host.querySelector("img")?.getAttribute("src");
+      expect(src()).toContain("new.jpg?sig=1");
+
+      fetchGames.mockResolvedValue([
+        game("busy", "processing"), played("new", { poster_url: "https://r2.example/new.jpg?sig=2" }),
+      ]);
+      await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+      expect(src()).toContain("sig=1");
+
+      // Once the kept link stops working, the newest one is used.
+      await act(async () => { host.querySelector("img")!.dispatchEvent(new Event("error")); });
+      expect(src()).toContain("sig=2");
+
+      fetchGames.mockResolvedValue([
+        game("busy", "processing"), played("new", { poster_url: "https://r2.example/better.jpg?sig=3" }),
+      ]);
+      await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+      expect(src()).toContain("better.jpg");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

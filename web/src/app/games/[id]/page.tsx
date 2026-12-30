@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/Button";
 import { getGame, getClips, getPlayers, deleteClips, type Game, type Clip, type Player, type ActionType, type ClipFilters } from "@/lib/api";
 import { ApiError } from "@/lib/apiError";
 import { estimateEtaSeconds, formatEta, pushSample, type ProgressSample } from "@/lib/eta";
+import { STAGE_LABELS } from "@/lib/gameStages";
 import { cn } from "@/lib/utils";
 import { useDebouncedValue } from "@/lib/useDebouncedValue";
 import { DemoBadge, DemoBanner } from "@/components/DemoGame";
@@ -73,16 +74,6 @@ const STATUS_STYLES: Record<Game["status"], string> = {
 
 // Worker-reported stage slugs → display text. Unknown slugs (e.g. from a
 // newer backend) fall back to the generic label.
-const STAGE_LABELS: Record<string, string> = {
-  downloading:        "Preparing video",
-  analyzing_audio:    "Analyzing audio",
-  tracking_ball:      "Tracking the ball",
-  scoring_highlights: "Scoring highlights",
-  refining_actions:   "Classifying actions",
-  cutting_clips:      "Cutting clips",
-  condensing:         "Building condensed video",
-};
-
 export default function GamePage() {
   const { id } = useParams<{ id: string }>();
   const [game, setGame] = useState<Game | null>(null);

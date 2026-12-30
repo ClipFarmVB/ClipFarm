@@ -55,3 +55,15 @@ class Clip(Base):
 
     game: Mapped["Game"] = relationship(back_populates="clips")  # type: ignore[name-defined]
     player: Mapped["Player | None"] = relationship(back_populates="clips")  # type: ignore[name-defined]
+
+
+def is_discarded(clip) -> bool:
+    """Whether the UI shows this clip as `removed`; ClipCard has the same rule.
+
+    Either somebody marked it "not an action", or the detector could not
+    classify it and gave it no confidence. Takes anything with the three
+    columns, so a query that selects columns need not load a Clip.
+    """
+    return "not_an_action" in (clip.labels or []) or (
+        clip.action_type is ActionType.unknown and not clip.confidence
+    )

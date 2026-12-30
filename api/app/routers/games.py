@@ -13,8 +13,9 @@ from app.auth import get_current_user_id, get_optional_user_id
 from app.config import settings
 from app.database import get_db
 from app.models.game import Game, GameStatus
-from app.models.clip import Clip
+from app.models.clip import Clip, is_discarded
 from app.schemas.game import (
+    GameListOut,
     GameOut,
     GameRename,
     UploadComplete,
@@ -148,7 +149,7 @@ UserId = Annotated[uuid.UUID, Depends(get_current_user_id)]
 ViewerId = Annotated[uuid.UUID | None, Depends(get_optional_user_id)]
 
 
-@router.get("", response_model=list[GameOut])
+@router.get("", response_model=list[GameListOut])
 async def list_games(user_id: UserId, db: DB):
     # `uploading` rows are excluded: the browser is still PUTting the video to
     # R2 and there is nothing to show or open yet. A row only becomes a game in
@@ -160,18 +161,33 @@ async def list_games(user_id: UserId, db: DB):
     )
     games = result.scalars().all()
 
-    # Attach clip counts
-    clip_counts_q = await db.execute(
-        select(Clip.game_id, func.count(Clip.id).label("n"))
+    # One query for every game's clips, however many games there are: the count,
+    # the picture and the strip all come out of it (CF-581). Columns, not Clip
+    # objects, since a library can hold thousands.
+    clip_rows = await db.execute(
+        select(
+            Clip.game_id,
+            Clip.start_time,
+            Clip.end_time,
+            Clip.highlight_score,
+            Clip.thumbnail_url,
+            Clip.labels,
+            Clip.action_type,
+            Clip.confidence,
+        )
         .where(Clip.game_id.in_([g.id for g in games]))
-        .group_by(Clip.game_id)
+        .order_by(Clip.game_id, Clip.start_time)
     )
-    counts = {row.game_id: row.n for row in clip_counts_q}
+    clips_of: dict[uuid.UUID, list] = {}
+    for row in clip_rows:
+        clips_of.setdefault(row.game_id, []).append(row)
 
     out = []
     for g in games:
-        d = GameOut.model_validate(g)
-        d.clip_count = counts.get(g.id, 0)
+        d = GameListOut.model_validate(g)
+        clips = clips_of.get(g.id, [])
+        d.clip_count = len(clips)
+        _add_picture(d, clips)
         # Presigned like every other route that returns this field. The stored
         # form is a dead URL against a private bucket, so returning it unsigned
         # was the defect. The cost is bounded by the guard inside the helper
@@ -635,6 +651,29 @@ async def get_game(game_id: uuid.UUID, db: DB, viewer_id: ViewerId = None):
     out.clip_count = count
     _presign_condensed(out, game)
     return out
+
+
+def _add_picture(out: GameListOut, clips: list) -> None:
+    """Fill the Library's picture of a game from its clips, in time order.
+
+    A clip somebody removed ("not an action") is left out of both: it is still
+    a row, and still in `clip_count`, but nobody wants it on the cover.
+    """
+    kept = [c for c in clips if not is_discarded(c)]
+    out.rally_marks = [
+        (
+            round(c.start_time, 2),
+            round(c.end_time, 2),
+            None if c.highlight_score is None else round(c.highlight_score, 3),
+        )
+        for c in kept
+    ]
+    pictured = [c for c in kept if c.thumbnail_url]
+    if pictured:
+        # `max` keeps the first of equals, so a tie, and a game that was never
+        # scored, go to the earliest.
+        best = max(pictured, key=lambda c: -1.0 if c.highlight_score is None else c.highlight_score)
+        out.poster_url = storage.presign_from_stored_url(best.thumbnail_url)
 
 
 def _presign_condensed(out: GameOut, game: Game) -> None:
