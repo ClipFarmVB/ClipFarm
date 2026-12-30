@@ -430,6 +430,9 @@ hype and no exclamation marks.
   data (the strip, the scores), never gradient placeholder cards.
 - **No decorative motion:** no tickers, floating cards, drifting grids or
   staggered reveals.
+  The signed-out home page is the one exception (CF-73): its honeycomb rises
+  under the cursor and its cards lean towards it. Both answer the visitor,
+  stop when they do, and are off for touch and `prefers-reduced-motion`.
 - **No text under 12px, and no uppercase tracked labels.**
 - **No information in `subtle`.**
 - **No colour outside the tokens**, and no per-action colours.
