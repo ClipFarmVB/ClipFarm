@@ -441,6 +441,23 @@ input[type="range"]::-webkit-slider-thumb:hover {
 .float-b { animation: float-b 5.1s ease-in-out infinite 0.7s; }
 .float-c { animation: float-c 4.7s ease-in-out infinite 1.4s; }
 
+/* The hero fan leans towards the cursor (CF-73). HeroTilt sets --tilt-x and
+   --tilt-y, each -1 to 1, on the stack; with neither set this is the identity,
+   so the fan rests exactly where it did before. It goes on the element that
+   places each card, one level outside the `.float-*` one, so the two
+   transforms compose instead of overwriting each other. The front card
+   (highest --tilt-depth) slides furthest, which is what reads as depth. */
+.hero-tilt-card {
+  transform:
+    perspective(900px)
+    translate(
+      calc(var(--tilt-x, 0) * var(--tilt-depth, 0) * 5px),
+      calc(var(--tilt-y, 0) * var(--tilt-depth, 0) * 4px)
+    )
+    rotateX(calc(var(--tilt-y, 0) * -5deg))
+    rotateY(calc(var(--tilt-x, 0) * 7deg));
+}
+
 /* Everything lands in its final state with no movement. The float keyframes
    carry each card's rotation, so it is restated here to keep the stack fanned. */
 @media (prefers-reduced-motion: reduce) {
@@ -458,4 +475,5 @@ input[type="range"]::-webkit-slider-thumb:hover {
   .float-a { transform: rotate(-2deg); }
   .float-b { transform: rotate(3.5deg); }
   .float-c { transform: rotate(-4deg); }
+  .hero-tilt-card { transform: none; }
 }

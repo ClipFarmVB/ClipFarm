@@ -1,7 +1,8 @@
+import type { ReactNode } from "react";
 import Image from "next/image";
 
 /**
- * A static, illustrative clip card for the landing page — not a real clip.
+ * An illustrative clip card for the landing page — not a real clip.
  *
  * The thumbnail is always dark, like the video frame it stands in for, so the
  * white badge and glyph read the same in both themes; the footer uses the
@@ -23,6 +24,11 @@ import Image from "next/image";
  * underneath as the placeholder while it loads and for cards with no frame.
  * A frame is 16:9 like the box, so `object-cover` crops nothing; the scrim
  * keeps the badges and play glyph readable over a bright gym.
+ *
+ * `loop` is the moving version of that frame (CF-73). It is drawn over the
+ * still and under the scrim, so the badges read the same while it plays, and
+ * `playing` fades the play glyph off the action. The card only draws them:
+ * SampleOutput and HeroClipCard decide when.
  */
 export interface MockClip {
   action: string;
@@ -33,6 +39,8 @@ export interface MockClip {
   thumbFrom: string;
   /** A 16:9 frame under /public, e.g. `/landing/hero-spike.jpg`. */
   thumbSrc?: string;
+  /** A short 16:9 loop of the same play under /public, with no audio track. */
+  loopSrc?: string;
   dotClass: string;
   confClass: string;
 }
@@ -41,7 +49,14 @@ export function MockClipCard({
   action, confidence, time, duration, thumbFrom, thumbSrc, dotClass, confClass,
   className = "w-[210px]",
   edgesOnly = false,
-}: MockClip & { className?: string; edgesOnly?: boolean }) {
+  loop,
+  playing = false,
+}: MockClip & {
+  className?: string;
+  edgesOnly?: boolean;
+  loop?: ReactNode;
+  playing?: boolean;
+}) {
   const text = edgesOnly ? "invisible" : "";
   return (
     <div
@@ -52,6 +67,7 @@ export function MockClipCard({
         {thumbSrc && (
           <>
             <Image src={thumbSrc} alt="" fill sizes="370px" className="object-cover" />
+            {loop}
             <div className="absolute inset-0 bg-gradient-to-b from-black/25 via-transparent to-black/35" />
           </>
         )}
@@ -63,7 +79,7 @@ export function MockClipCard({
           </span>
         </div>
         {/* Play button — darker on a frame, where white/8 would vanish into the gym */}
-        <div className={`relative flex h-[2.25em] w-[2.25em] items-center justify-center rounded-full border ${thumbSrc ? "bg-black/40 border-white/25 backdrop-blur-sm" : "bg-white/8 border-white/12"}`}>
+        <div className={`relative flex h-[2.25em] w-[2.25em] items-center justify-center rounded-full border transition-opacity duration-150 ease-out ${playing ? "opacity-0" : ""} ${thumbSrc ? "bg-black/40 border-white/25 backdrop-blur-sm" : "bg-white/8 border-white/12"}`}>
           <svg className={`ml-0.5 h-[0.875em] w-[0.875em] ${thumbSrc ? "fill-white/85" : "fill-white/50"}`} viewBox="0 0 24 24" aria-hidden>
             <path d="M8 5v14l11-7z" />
           </svg>
