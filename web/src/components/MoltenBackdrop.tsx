@@ -1,3 +1,7 @@
+import type { ReactNode } from "react";
+
+import { HexIntro } from "@/components/HexIntro";
+
 // The site background for the public pages (CF-679): the match ball's
 // signature swoosh — three long red, white and green bands in one gentle
 // S-sweep down the page — with a fine honeycomb texture embossed over it.
@@ -37,10 +41,12 @@
 // layout's `<main>`, which is `relative` and `min-h-screen`, so the layer is
 // exactly as tall as the document. From `lg` the sidebar is a permanent 220px
 // column and `<main>` starts past it, so the layer does too. Nothing in the
-// layer animates. Mount it as a direct child of the page, outside any
-// `.fade-up` root, so the only positioned ancestor is `<main>`.
+// drawing animates; `children` go between the honeycomb and the load-in's
+// cover, which is where the home page puts HexCursor. Mount it as a direct
+// child of the page, outside any `.fade-up` root, so the only positioned
+// ancestor is `<main>`.
 
-export function MoltenBackdrop() {
+export function MoltenBackdrop({ children }: { children?: ReactNode }) {
   return (
     <div
       aria-hidden
@@ -58,6 +64,8 @@ export function MoltenBackdrop() {
         <path className="molten-green" d={band(2)} />
       </svg>
       <div className="molten-hex absolute inset-0" />
+      {children}
+      <HexIntro />
     </div>
   );
 }

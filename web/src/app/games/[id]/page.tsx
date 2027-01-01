@@ -242,13 +242,21 @@ export default function GamePage() {
     };
   }, [id]);
 
+  // The worker saves the clips and only then enters `condensing`, the last and
+  // often longest stage, so the clips are final while the condensed video is
+  // still being built and need not wait for it (CF-701). The stage write is
+  // best-effort on the worker; one that never lands just means waiting for
+  // `ready`, as before.
+  const condensing = game?.status === "processing" && game.progress_stage === "condensing";
   // Keyed on readiness, not on `game`: the poll and a delete both replace
-  // `game`, and neither changes which clips the filters admit.
-  const gameReady = game?.status === "ready";
+  // `game`, and neither changes which clips the filters admit. Going from
+  // `condensing` to `ready` does not change it either, so the grid is not
+  // refetched under someone using it.
+  const clipsReady = game?.status === "ready" || condensing;
 
-  // Fetch clips when game is ready, every page of them (CLIP_PAGE_SIZE).
+  // Fetch clips once they are saved, every page of them (CLIP_PAGE_SIZE).
   useEffect(() => {
-    if (!gameReady) return;
+    if (!clipsReady) return;
     // A newer load (the filters settled again) supersedes this one: it must
     // neither set the grid nor clear `fetching` under the newer request, or a
     // slow older response could replace the newer grid or flash the empty
@@ -310,22 +318,22 @@ export default function GamePage() {
       // will never report.
       setFetching(false);
     };
-  }, [gameReady, id, settledFilters]);
+  }, [clipsReady, id, settledFilters]);
 
-  // Fetch the roster once the game is ready (CF-250). Separate from the clips
+  // Fetch the roster once the clips are ready (CF-250). Separate from the clips
   // fetch on purpose: the roster does not change with the filters, so it is
   // not refetched on every slider step, and a roster that fails to load costs
   // the player filter and the tag action's dropdown, not the grid — the clips
   // stand on their own.
   useEffect(() => {
-    if (!gameReady) return;
+    if (!clipsReady) return;
     getPlayers()
       .then(setPlayers)
       .catch((e) => {
         console.warn("Roster failed to load; the player filter and tag dropdown are off.", e);
         setPlayers([]);
       });
-  }, [id, gameReady]);
+  }, [id, clipsReady]);
 
   // Whether anything besides the player filter narrows the grid, for the
   // empty state's copy. Any non-empty `action_type` list counts: the API
@@ -421,8 +429,8 @@ export default function GamePage() {
 
       {game.is_sample && <DemoBanner credit={game.sample_credit} />}
 
-      {/* Processing state */}
-      {(game.status === "queued" || game.status === "processing") && (
+      {/* Processing state, until there are clips to show */}
+      {(game.status === "queued" || game.status === "processing") && !condensing && (
         <div className="flex flex-col items-center justify-center rounded-lg border border-border bg-surface py-20 text-center">
           <div className="mb-4 h-8 w-8 rounded-full border-2 border-border-strong border-t-brand animate-spin" />
           <p className="text-[13px] font-medium text-foreground">
@@ -463,10 +471,35 @@ export default function GamePage() {
         </div>
       )}
 
-      {game.status === "ready" && (
+      {clipsReady && (
         <>
+          {/* The clips below are done; only the condensed video is left. */}
+          {condensing && (
+            <div className="mb-5 rounded-lg border border-border bg-surface px-4 py-3">
+              <div className="mb-1.5 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                <p className="text-[12px] font-medium text-foreground">
+                  Your clips are ready. Still building the condensed video.
+                </p>
+                <span className="text-[11px] text-muted tabular-nums">
+                  {etaText ?? ((game.progress ?? 0) >= 0.99 ? "Finishing up…" : "Estimating time…")}
+                  {" · "}
+                  {Math.round((game.progress ?? 0) * 100)}%
+                </span>
+              </div>
+              <div className="h-0.5 rounded-full bg-surface-high overflow-hidden">
+                <div
+                  className="h-full rounded-full bg-brand transition-all duration-500 ease-out"
+                  style={{ width: `${Math.round((game.progress ?? 0) * 100)}%` }}
+                />
+              </div>
+              <p role="status" className={cn("text-[12px] text-danger", pollTrouble && "mt-2")}>
+                {pollTrouble && "Can't get an update right now. Still trying; progress shows here again once ClipFarm answers."}
+              </p>
+            </div>
+          )}
+
           {/* Condensed (dead-time-removed) video */}
-          {game.condensed_video_url && (
+          {!condensing && game.condensed_video_url && (
             <div className="mb-5 rounded-lg border border-border bg-surface p-4">
               <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
@@ -500,7 +533,7 @@ export default function GamePage() {
               />
             </div>
           )}
-          {game.condense_requested && !game.condensed_video_url && (
+          {!condensing && game.condense_requested && !game.condensed_video_url && (
             <p className="mb-5 rounded-md border border-border bg-surface px-3 py-2.5 text-[12px] text-muted">
               No condensed video for this game. Either there wasn&apos;t enough downtime
               worth cutting, the ball couldn&apos;t be tracked reliably enough to tell

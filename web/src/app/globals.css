@@ -1,5 +1,10 @@
 @import "tailwindcss";
 
+/* Which navigation the page is laid out for. The class is set before first
+   paint and kept true by SiteNav; see lib/authHint.ts (CF-73). */
+@custom-variant signed-in (&:where(html.signed-in *));
+@custom-variant signed-out (&:where(html:not(.signed-in) *));
+
 @theme {
   --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
 
@@ -388,8 +393,34 @@ input[type="range"]::-webkit-slider-thumb:hover {
   background-size: 16px 27px;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='27' viewBox='0 0 16 27'%3E%3Cpath d='M8 1L16 5.5V14.5L8 19L0 14.5V5.5ZM8 19V28' fill='none' stroke='rgba(255,255,255,0.5)' stroke-width='1'/%3E%3Cpath d='M8 0L16 4.5V13.5L8 18L0 13.5V4.5ZM8 18V27' fill='none' stroke='rgba(60,50,30,0.085)' stroke-width='1'/%3E%3C/svg%3E");
 }
+/* HexIntro's cover over the first screen. Its CSS background is the cover
+   until the script paints its own; if the script never runs it fades out on
+   its own after 3s (long enough that a slow load still gets the intro).
+   Skipped outright once this visit has played it (html.hex-intro-seen, set
+   by layout.tsx on a full load and by HexIntro itself). */
+.hex-intro {
+  width: 100%;
+  /* The small viewport, to match the innerHeight the script sizes the bitmap
+     to: 100vh is the large one on mobile, which would stretch the holes. */
+  height: 100vh;
+  height: 100svh;
+  max-height: 100%;
+  background: var(--cf-bg);
+  animation: hex-intro-out 0.3s ease-out 3s forwards;
+}
+.hex-intro-seen .hex-intro { display: none; }
+@keyframes hex-intro-out { to { opacity: 0; visibility: hidden; } }
+
 .dark .molten-hex {
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='27' viewBox='0 0 16 27'%3E%3Cpath d='M8 1L16 5.5V14.5L8 19L0 14.5V5.5ZM8 19V28' fill='none' stroke='rgba(255,255,255,0.075)' stroke-width='1'/%3E%3Cpath d='M8 0L16 4.5V13.5L8 18L0 13.5V4.5ZM8 18V27' fill='none' stroke='rgba(0,0,0,0.45)' stroke-width='1'/%3E%3C/svg%3E");
+}
+
+/* Text painted above a canvas loses subpixel antialiasing (Windows, 100%
+   scaling), so it would shimmer each time the canvas came and went. Wherever
+   HexCursor can run (its HEX_CURSOR_QUERY), the honeycomb is a layer of its
+   own from the start, and the text above looks the same throughout. */
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .molten-hex:has(+ .hex-cursor) { will-change: transform; }
 }
 
 /* ── Landing page motion (CF-219) ───────────────────────────────────── */
@@ -410,6 +441,23 @@ input[type="range"]::-webkit-slider-thumb:hover {
 .float-b { animation: float-b 5.1s ease-in-out infinite 0.7s; }
 .float-c { animation: float-c 4.7s ease-in-out infinite 1.4s; }
 
+/* The hero fan leans towards the cursor (CF-73). HeroTilt sets --tilt-x and
+   --tilt-y, each -1 to 1, on the stack; with neither set this is the identity,
+   so the fan rests exactly where it did before. It goes on the element that
+   places each card, one level outside the `.float-*` one, so the two
+   transforms compose instead of overwriting each other. The front card
+   (highest --tilt-depth) slides furthest, which is what reads as depth. */
+.hero-tilt-card {
+  transform:
+    perspective(900px)
+    translate(
+      calc(var(--tilt-x, 0) * var(--tilt-depth, 0) * 5px),
+      calc(var(--tilt-y, 0) * var(--tilt-depth, 0) * 4px)
+    )
+    rotateX(calc(var(--tilt-y, 0) * -5deg))
+    rotateY(calc(var(--tilt-x, 0) * 7deg));
+}
+
 /* Everything lands in its final state with no movement. The float keyframes
    carry each card's rotation, so it is restated here to keep the stack fanned. */
 @media (prefers-reduced-motion: reduce) {
@@ -423,7 +471,9 @@ input[type="range"]::-webkit-slider-thumb:hover {
   .stagger > * {
     animation: none;
   }
+  .hex-intro { display: none; }
   .float-a { transform: rotate(-2deg); }
   .float-b { transform: rotate(3.5deg); }
   .float-c { transform: rotate(-4deg); }
+  .hero-tilt-card { transform: none; }
 }

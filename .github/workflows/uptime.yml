@@ -1,0 +1,84 @@
+name: Uptime
+
+# External uptime check for production (CF-693). Probes the site and the API's
+# /health from GitHub's runners, so it sees what a user sees: DNS, Caddy, TLS
+# and the containers behind them. /health also checks the database and Redis.
+#
+# Alerts by GitHub issue, not by failed run: the first failed check opens one
+# issue labelled `outage` (GitHub emails it to watchers), later failures stay
+# quiet while it is open, and the first passing check comments and closes it.
+# The job itself stays green, so a long outage is one email, not one per run.
+#
+# The repo is public, so issues and run logs are too: they name which endpoint
+# or dependency is down, never a response body.
+#
+# NOTE: scheduled workflows only run from main, and GitHub may start them a few
+# minutes late under load. It also pauses schedules in a public repo after 60
+# days with no commits; the Actions tab then shows a button to re-enable it.
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch: {}
+
+concurrency:
+  group: uptime
+  cancel-in-progress: false
+
+permissions:
+  issues: write
+
+jobs:
+  probe:
+    name: Probe production
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+      LABEL: outage
+    steps:
+      - name: Check endpoints
+        id: check
+        run: |
+          # Three tries over ~30 s, so a deploy's container swap or one dropped
+          # packet is not an outage. --fail-with-body keeps /health's 503 body,
+          # which says which dependency is down.
+          probe() {
+            curl -sS --fail-with-body --max-time 15 --retry 2 --retry-delay 10 --retry-all-errors "$@"
+          }
+          failures=""
+          if ! probe -o /dev/null https://clipfarm.ca/; then
+            failures="${failures}- https://clipfarm.ca/ did not answer 2xx"$'\n'
+          fi
+          if ! health="$(probe https://api.clipfarm.ca/health)" \
+             || ! jq -e '.status == "ok"' <<<"$health" >/dev/null 2>&1; then
+            down="$(jq -r '[(.checks // {}) | to_entries[] | select(.value != "ok") | .key] | join(", ")' \
+              <<<"$health" 2>/dev/null || true)"
+            failures="${failures}- https://api.clipfarm.ca/health is failing${down:+ (down: $down)}"$'\n'
+          fi
+          if [ -n "$failures" ]; then
+            echo "::warning::Production check failed"
+            printf '%s' "$failures"
+            d="EOF_$(openssl rand -hex 8)"
+            { echo "failures<<$d"; printf '%s' "$failures"; echo "$d"; } >> "$GITHUB_OUTPUT"
+          else
+            echo "All endpoints up."
+          fi
+
+      - name: Open or close the outage issue
+        env:
+          FAILURES: ${{ steps.check.outputs.failures }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          open="$(gh issue list --label "$LABEL" --state open --json number -q '.[0].number')"
+          now="$(date -u '+%Y-%m-%d %H:%M UTC')"
+          if [ -n "$FAILURES" ] && [ -z "$open" ]; then
+            gh label create "$LABEL" --color B60205 \
+              --description "Production is down (opened by the Uptime workflow)" 2>/dev/null || true
+            gh issue create --label "$LABEL" --title "Production down since $now" --body "$(printf \
+              'The uptime check failed at %s:\n\n%s\nRun: %s\n\nThis issue closes itself on the first passing check. Runbook: DEPLOY_AWS.md, "Operating it".\n\n@Ollienel777' \
+              "$now" "$FAILURES" "$RUN_URL")"
+          elif [ -z "$FAILURES" ] && [ -n "$open" ]; then
+            gh issue close "$open" --comment "Back up at $now ($RUN_URL)."
+          fi

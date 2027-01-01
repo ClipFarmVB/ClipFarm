@@ -20,13 +20,22 @@ logger = logging.getLogger(__name__)
 # production run (CF-224). Every encode and decode below pins the count.
 #
 # Callers pass the deployed value (api Settings.ffmpeg_threads), since the right
-# number depends on the instance plan. Production runs 1 on a whole CPU
-# (`standard`, CF-240) — that 1 was measured at 0.5 CPU under CF-224 and carried
-# over unchanged when the plan grew, so it is a known-safe value rather than a
-# tuned one; CF-223 re-measures it at the new size. This is the fallback for a
+# number depends on the machine. Production (the 2-vCPU AWS box, CF-685) pins 4
+# in docker-compose.prod.yml; CF-691 measured 4 and 2 as identical there, since
+# x264 at 1080p60 saturates both cores either way. This is the fallback for a
 # bare pipeline call: low enough for any container, since the whole failure mode
 # is a default sized by the wrong machine.
 DEFAULT_THREADS = 2
+
+# The x264 speed/size preset for every encode below (CF-691). Encoding is what
+# processing time is made of on a CPU worker: on the 2-vCPU production box a
+# 31-min 1080p60 game spent 32 min cutting 42 clips and 43 min condensing at
+# "fast". Measured there on a 20 s slice at crf 23: "fast" 62.7 s (0.32x
+# realtime, 7.8 MB), "veryfast" 32.5 s (0.62x, 6.1 MB) — half the time and a
+# smaller file — while "superfast" gains little more and nearly doubles the
+# size. Thread count made no difference (4 vs 2: 62.7 vs 62.0 s). The full
+# table is on CF-691.
+X264_PRESET = "veryfast"
 
 
 def _bounded(threads: int) -> int:
@@ -57,6 +66,105 @@ def _report(on_progress, fraction: float) -> None:
         logger.warning("Progress callback failed", exc_info=True)
 
 
+def encode_clip(video_path: str, out: Path, start: float, end: float, threads: int) -> None:
+    """Cut one highlight clip. `video_path` may be a local path or a URL.
+
+    This and the three helpers below are the only ffmpeg command lines for
+    clips and condensed video. The Modal app (ml/modal_encode.py) calls them
+    too, so where a game is encoded cannot change what it looks like (CF-691).
+    """
+    import ffmpeg
+
+    (
+        ffmpeg
+        .input(video_path, ss=start, t=end - start, threads=threads)
+        .output(
+            str(out),
+            vcodec="libx264",
+            preset=X264_PRESET,
+            crf=23,
+            acodec="aac",
+            movflags="+faststart",
+            pix_fmt="yuv420p",
+            threads=threads,
+            loglevel="error",
+        )
+        .overwrite_output()
+        .run()
+    )
+
+
+def extract_thumbnail(video_path: str, out: Path, at: float, threads: int) -> None:
+    """Write the frame at `at` seconds as an image."""
+    import ffmpeg
+
+    (
+        ffmpeg
+        .input(video_path, ss=at, threads=threads)
+        .output(str(out), vframes=1, threads=threads, loglevel="error")
+        .overwrite_output()
+        .run()
+    )
+
+
+def encode_part(video_path: str, out: Path, start: float, end: float, threads: int) -> None:
+    """Encode one keep-window of the condensed video, ready for stitch_parts."""
+    import ffmpeg
+
+    (
+        ffmpeg
+        .input(video_path, ss=start, t=end - start, threads=threads)
+        .output(
+            str(out),
+            vcodec="libx264",
+            preset=X264_PRESET,
+            crf=23,
+            acodec="aac",
+            # Copy-concat needs identical streams across parts: pin the
+            # audio sample rate and regenerate timestamps per part so
+            # joins don't glitch or drift.
+            ar=48000,
+            avoid_negative_ts="make_zero",
+            movflags="+faststart",
+            pix_fmt="yuv420p",
+            threads=threads,
+            loglevel="error",
+        )
+        .overwrite_output()
+        .run()
+    )
+
+
+def stitch_parts(part_paths: list[Path], out: Path, fallback_duration: float) -> float:
+    """Join encoded parts without re-encoding, delete them, return the duration."""
+    import ffmpeg
+
+    list_file = part_paths[0].parent / "concat.txt"
+    list_file.write_text("".join(f"file '{p.resolve()}'\n" for p in part_paths))
+    (
+        ffmpeg
+        .input(str(list_file), format="concat", safe=0)
+        .output(
+            str(out),
+            c="copy",
+            movflags="+faststart",
+            fflags="+genpts",
+            loglevel="error",
+        )
+        .overwrite_output()
+        .run()
+    )
+
+    # Parts can add up to GBs — drop them as soon as the stitch lands.
+    for p in part_paths:
+        p.unlink(missing_ok=True)
+
+    try:
+        return float(ffmpeg.probe(str(out))["format"]["duration"])
+    except Exception:
+        return fallback_duration
+
+
 def generate_clips(
     video_path: str,
     detections: list[dict],
@@ -76,7 +184,7 @@ def generate_clips(
       clip_path, thumb_path (may be None on failure)
     """
     try:
-        import ffmpeg
+        import ffmpeg  # noqa: F401 — probed here, used by the helpers above
     except ImportError:
         logger.warning("ffmpeg-python not installed — skipping clip generation")
         return []
@@ -94,23 +202,7 @@ def generate_clips(
 
         # ── Cut clip ──────────────────────────────────────────────────────────
         try:
-            (
-                ffmpeg
-                .input(video_path, ss=start, t=duration, threads=threads)
-                .output(
-                    str(clip_path),
-                    vcodec="libx264",
-                    preset="fast",
-                    crf=23,
-                    acodec="aac",
-                    movflags="+faststart",
-                    pix_fmt="yuv420p",
-                    threads=threads,
-                    loglevel="error",
-                )
-                .overwrite_output()
-                .run()
-            )
+            encode_clip(video_path, clip_path, start, det["end"], threads)
         except Exception:
             logger.exception("Failed to cut clip for detection at %.1f", start)
             _report(on_progress, (det_idx + 1) / len(detections))
@@ -119,13 +211,7 @@ def generate_clips(
         # ── Extract thumbnail ─────────────────────────────────────────────────
         thumb_ok = False
         try:
-            (
-                ffmpeg
-                .input(video_path, ss=mid, threads=threads)
-                .output(str(thumb_path), vframes=1, threads=threads, loglevel="error")
-                .overwrite_output()
-                .run()
-            )
+            extract_thumbnail(video_path, thumb_path, mid, threads)
             thumb_ok = True
         except Exception:
             logger.warning("Thumbnail extraction failed for clip at %.1f", mid)
@@ -167,8 +253,6 @@ def generate_condensed_video(
     Returns (condensed_path, condensed_duration).
     Raises RuntimeError if no window could be cut.
     """
-    import ffmpeg
-
     threads = _bounded(threads)
     parts_dir = output_dir / "parts"
     parts_dir.mkdir(exist_ok=True)
@@ -184,28 +268,7 @@ def generate_condensed_video(
     for i, (start, end) in enumerate(windows):
         part_path = parts_dir / f"part_{i:04d}.mp4"
         try:
-            (
-                ffmpeg
-                .input(video_path, ss=start, t=end - start, threads=threads)
-                .output(
-                    str(part_path),
-                    vcodec="libx264",
-                    preset="fast",
-                    crf=23,
-                    acodec="aac",
-                    # Copy-concat needs identical streams across parts: pin the
-                    # audio sample rate and regenerate timestamps per part so
-                    # joins don't glitch or drift.
-                    ar=48000,
-                    avoid_negative_ts="make_zero",
-                    movflags="+faststart",
-                    pix_fmt="yuv420p",
-                    threads=threads,
-                    loglevel="error",
-                )
-                .overwrite_output()
-                .run()
-            )
+            encode_part(video_path, part_path, start, end, threads)
             part_paths.append(part_path)
         except Exception:
             logger.exception("Failed to cut condense window %.1f–%.1f", start, end)
@@ -215,33 +278,11 @@ def generate_condensed_video(
     if not part_paths:
         raise RuntimeError("All condense windows failed to cut")
 
-    list_file = parts_dir / "concat.txt"
-    list_file.write_text("".join(f"file '{p.resolve()}'\n" for p in part_paths))
-
     condensed_path = output_dir / "condensed.mp4"
-    (
-        ffmpeg
-        .input(str(list_file), format="concat", safe=0)
-        .output(
-            str(condensed_path),
-            c="copy",
-            movflags="+faststart",
-            fflags="+genpts",
-            loglevel="error",
-        )
-        .overwrite_output()
-        .run()
+    condensed_duration = stitch_parts(
+        part_paths, condensed_path,
+        fallback_duration=sum(end - start for start, end in windows),
     )
-
-    # Parts can add up to GBs — drop them as soon as the stitch lands.
-    for p in part_paths:
-        p.unlink(missing_ok=True)
-
-    try:
-        probe = ffmpeg.probe(str(condensed_path))
-        condensed_duration = float(probe["format"]["duration"])
-    except Exception:
-        condensed_duration = sum(end - start for start, end in windows)
 
     logger.info(
         "Condensed video: %d/%d windows stitched, %.1fs total",
@@ -264,41 +305,16 @@ def recut_single(
 
     Returns (clip_path, thumb_path or None).
     """
-    import ffmpeg
-
     threads = _bounded(threads)
     clip_path = output_dir / "recut.mp4"
     thumb_path = output_dir / "recut.jpg"
-    duration = end - start
-    mid = start + duration / 2
+    mid = start + (end - start) / 2
 
-    (
-        ffmpeg
-        .input(video_path, ss=start, t=duration, threads=threads)
-        .output(
-            str(clip_path),
-            vcodec="libx264",
-            preset="fast",
-            crf=23,
-            acodec="aac",
-            movflags="+faststart",
-            pix_fmt="yuv420p",
-            threads=threads,
-            loglevel="error",
-        )
-        .overwrite_output()
-        .run()
-    )
+    encode_clip(video_path, clip_path, start, end, threads)
 
     thumb_ok = False
     try:
-        (
-            ffmpeg
-            .input(video_path, ss=mid, threads=threads)
-            .output(str(thumb_path), vframes=1, threads=threads, loglevel="error")
-            .overwrite_output()
-            .run()
-        )
+        extract_thumbnail(video_path, thumb_path, mid, threads)
         thumb_ok = True
     except Exception:
         logger.warning("Thumbnail extraction failed for recut at %.1f", mid)

@@ -103,6 +103,11 @@ def _client():
     )
 
 
+def public_url(key: str) -> str:
+    """The stored form of an object's URL, as the upload helpers return it."""
+    return f"{settings.r2_public_url}/{key}"
+
+
 def upload_file(local_path: str | Path, key: str, content_type: str = "application/octet-stream") -> str:
     """Upload a local file to R2 and return its public URL."""
     _client().upload_file(

@@ -106,6 +106,7 @@ ml/pipeline/
   ocr.py                   jersey-number OCR (exists, NOT yet wired into the pipeline)
 ml/modal_app.py            Modal GPU deployment of track_ball (deploy: modal deploy ml/modal_app.py)
 ml/modal_pose.py           Modal GPU deployment of pose  (deploy: modal deploy ml/modal_pose.py)
+ml/modal_encode.py         Modal CPU deployment of clip + condensed-video encoding (deploy: modal deploy ml/modal_encode.py; on with MODAL_ENCODE_ENABLED=true)
 
 Dockerfile.api             image for api + worker (shared)
 Dockerfile.web             image for web

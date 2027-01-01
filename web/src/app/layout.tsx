@@ -1,10 +1,11 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import { ClaimHandleBanner } from "@/components/ClaimHandleBanner";
-import { Sidebar } from "@/components/Sidebar";
+import { SiteNav } from "@/components/SiteNav";
 import { UploadStatus } from "@/components/UploadStatus";
 import { AuthProvider } from "@/contexts/AuthContext";
 import { ThemeProvider } from "@/contexts/ThemeContext";
+import { AUTH_HINT_SCRIPT } from "@/lib/authHint";
 import { SOCIAL_ENABLED } from "@/lib/features";
 
 export const metadata: Metadata = {
@@ -26,10 +27,12 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     // React hydrates, so SSR and client class lists intentionally differ.
     <html lang="en" suppressHydrationWarning>
       <head>
-        {/* Anti-flash: apply theme class synchronously before first paint */}
+        {/* Anti-flash: apply theme class synchronously before first paint,
+            skip the backdrop's hex intro if this visit has seen it (HexIntro),
+            and guess which navigation to show (authHint). */}
         <script
           dangerouslySetInnerHTML={{
-            __html: `(function(){try{var t=localStorage.getItem('cf-theme');document.documentElement.classList.toggle('dark',t!=='light')}catch(e){}})()`,
+            __html: `(function(){try{var t=localStorage.getItem('cf-theme');document.documentElement.classList.toggle('dark',t!=='light')}catch(e){}try{if(sessionStorage.getItem('cf-hex-intro'))document.documentElement.classList.add('hex-intro-seen')}catch(e){}${AUTH_HINT_SCRIPT}})()`,
           }}
         />
         <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -42,11 +45,12 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body className="min-h-screen bg-background text-foreground antialiased">
         <ThemeProvider>
           <AuthProvider>
-            <Sidebar />
-            {/* pt on mobile clears the fixed top bar Sidebar renders there;
-                from lg the sidebar is a permanent column again. `relative` so
-                a page backdrop (MoltenBackdrop) can fill the whole document. */}
-            <main className="relative min-h-screen pt-[52px] lg:ml-[220px] lg:pt-0">
+            <SiteNav />
+            {/* pt clears the fixed bar both navigations have below lg, and the
+                signed-out one keeps from lg up; signed in, the sidebar is a
+                permanent column there instead. `relative` so a page backdrop
+                (MoltenBackdrop) can fill the whole document. */}
+            <main className="relative min-h-screen pt-[52px] signed-in:lg:ml-[220px] signed-in:lg:pt-0 signed-out:lg:pt-16">
               <div className="mx-auto max-w-5xl px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
                 {/* Mounted on every page, so gating it here is also what keeps
                     /users/me from being requested at all when social is off. */}

@@ -136,5 +136,6 @@ describe("proxy matcher", () => {
   it("skips static assets and the Sentry tunnel", () => {
     expect(unstable_doesMiddlewareMatch({ config, url: "/monitoring" })).toBe(false);
     expect(unstable_doesMiddlewareMatch({ config, url: "/logo.svg" })).toBe(false);
+    expect(unstable_doesMiddlewareMatch({ config, url: "/landing/hero-spike.mp4" })).toBe(false);
   });
 });

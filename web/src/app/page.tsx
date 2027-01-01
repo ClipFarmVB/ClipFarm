@@ -1,11 +1,14 @@
 import type { CSSProperties } from "react";
 import type { Metadata } from "next";
 import { LogoMark } from "@/components/LogoMark";
+import { HexCursor } from "@/components/HexCursor";
 import { MoltenBackdrop } from "@/components/MoltenBackdrop";
 import { DemoVideo } from "@/components/landing/DemoVideo";
 import { MockClipCard, type MockClip } from "@/components/landing/MockClipCard";
 import { SampleOutput } from "@/components/landing/SampleOutput";
 import { LandingCtas } from "@/components/landing/LandingCtas";
+import { HeroClipCard } from "@/components/landing/HeroClipCard";
+import { HeroTilt } from "@/components/landing/HeroTilt";
 
 // The landing page (CF-219). Open to everyone since CF-574: the brand logo
 // links here whether or not you are signed in, and LandingCtas swaps the
@@ -43,6 +46,9 @@ const HEADLINE = [
 ];
 
 // ─── C: Hero card stack ───────────────────────────────────────────
+// Each `loopSrc` is the play its still was taken from, in the same crop (CF-73):
+// 2-3s, silent, 640x360.
+
 interface HeroClip extends MockClip {
   /** Offsets and width as percentages of the stack, so the fan scales with it. */
   pos: CSSProperties;
@@ -71,6 +77,7 @@ const HERO_CLIPS: HeroClip[] = [
   {
     action: "spike", confidence: 94, time: "14:23", duration: "0:06",
     thumbFrom: "from-red-950", thumbSrc: "/landing/hero-spike.jpg",
+    loopSrc: "/landing/hero-spike.mp4",
     dotClass: "bg-red-400", confClass: "text-emerald-500",
     pos: { position: "absolute", top: 0, left: 0, width: "84%", zIndex: 30 },
     floatClass: "float-a",
@@ -86,21 +93,25 @@ const SAMPLE_CLIPS: MockClip[] = [
   {
     action: "spike", confidence: 94, time: "14:23", duration: "0:06",
     thumbFrom: "from-red-950", thumbSrc: "/landing/sample-spike.jpg",
+    loopSrc: "/landing/sample-spike.mp4",
     dotClass: "bg-red-400", confClass: "text-emerald-500",
   },
   {
     action: "block", confidence: 88, time: "21:07", duration: "0:07",
     thumbFrom: "from-orange-950", thumbSrc: "/landing/sample-block.jpg",
+    loopSrc: "/landing/sample-block.mp4",
     dotClass: "bg-orange-400", confClass: "text-emerald-500",
   },
   {
     action: "dig", confidence: 87, time: "08:45", duration: "0:05",
     thumbFrom: "from-emerald-950", thumbSrc: "/landing/sample-dig.jpg",
+    loopSrc: "/landing/sample-dig.mp4",
     dotClass: "bg-emerald-400", confClass: "text-amber-500",
   },
   {
     action: "serve", confidence: 79, time: "02:11", duration: "0:08",
     thumbFrom: "from-sky-950", thumbSrc: "/landing/sample-serve.jpg",
+    loopSrc: "/landing/sample-serve.mp4",
     dotClass: "bg-sky-400", confClass: "text-amber-500",
   },
 ];
@@ -154,7 +165,7 @@ function SectionHeading({
 export default function HomePage() {
   return (
     <div>
-      <MoltenBackdrop />
+      <MoltenBackdrop><HexCursor /></MoltenBackdrop>
 
       {/* ── A: Scrolling ticker ─────────────────────────────────── */}
       <div className="-mx-4 overflow-hidden border-b border-border/40 sm:-mx-6 lg:-mx-8" aria-hidden>
@@ -181,7 +192,7 @@ export default function HomePage() {
           under it. The match-ball backdrop (CF-679) now textures the whole page,
           and a second texture on top of it was noise — and the opaque fade cut
           a hard edge across the backdrop's panels. */}
-      <div className="relative -mx-4 sm:-mx-6 lg:-mx-8">
+      <div className="relative -mx-4 sm:-mx-6 lg:-mx-8" data-tilt-area>
         <div className="relative px-4 py-16 sm:px-6 sm:py-20 lg:px-8">
           {/* Two columns from lg: the text takes the larger share and the card
               stack the rest, so the visual scales with the layout and weighs
@@ -234,26 +245,31 @@ export default function HomePage() {
                 (capped so the cards stay card-sized on a wide screen); the
                 cards are placed and sized in percentages of it, and their
                 text is in em, so the whole fan scales together. `text-ms-lg`
-                is the cards' base size here, a step up from the sample grid. */}
-            <div
+                is the cards' base size here, a step up from the sample grid.
+                HeroTilt leans the fan towards the cursor (CF-73). */}
+            <HeroTilt
               className="landing-fade relative hidden aspect-[4/3] w-full max-w-[440px] justify-self-end text-ms-lg lg:block"
               style={{ animationDelay: "0.4s" }}
-              aria-hidden
             >
               {/* Only the front card carries text; the two behind it show
-                  their edges and nothing else (CF-681). */}
+                  their edges and nothing else (CF-681). It also plays its
+                  loop while the mouse is over it (CF-73). */}
               {HERO_CLIPS.map(({ pos, floatClass, ...clip }, i) => (
-                <div key={clip.action} style={pos}>
+                <div
+                  key={clip.action}
+                  className="hero-tilt-card"
+                  style={{ ...pos, "--tilt-depth": i } as CSSProperties}
+                >
                   <div className={floatClass}>
-                    <MockClipCard
-                      {...clip}
-                      className="w-full"
-                      edgesOnly={i < HERO_CLIPS.length - 1}
-                    />
+                    {i === HERO_CLIPS.length - 1 ? (
+                      <HeroClipCard {...clip} />
+                    ) : (
+                      <MockClipCard {...clip} className="w-full" edgesOnly />
+                    )}
                   </div>
                 </div>
               ))}
-            </div>
+            </HeroTilt>
 
           </div>
         </div>
