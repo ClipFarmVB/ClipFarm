@@ -7,6 +7,8 @@
 
 @theme {
   --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+  /* Numbers that matter only (DESIGN.md); set with `font-stretch-75%`. */
+  --font-stat:  "Archivo", "Arial Narrow", ui-sans-serif, sans-serif;
 
   /*
    * Landing-page type scale (CF-681): one modular scale, 16px base, ratio
@@ -76,6 +78,13 @@
      and the reverse; the `dark:` variant is no help here because this
      project toggles a class, not the OS preference. */
   --color-danger:        var(--cf-danger);
+
+  /* The play score and Top plays, and nothing else (CF-581). */
+  --color-rank:          var(--cf-rank);
+  --color-on-rank:       var(--cf-on-rank);
+  /* Behind every thumbnail, and the only text colour allowed on it. */
+  --color-media:         #0b0b0b;
+  --color-on-media:      #ffffff;
 }
 
 /*
@@ -127,6 +136,8 @@
   --cf-brand-dim:     rgba(3, 113, 112, 0.09);
   --cf-on-brand:      #ffffff;
   --cf-danger:        #b91c1c;
+  --cf-rank:          #b4470f;
+  --cf-on-rank:       #ffffff;
 
   --cf-dot:           rgba(60, 50, 30, 0.12);
   --cf-scrollbar:     #d9d1c2;
@@ -158,6 +169,8 @@
   --cf-brand-dim:     rgba(60, 194, 179, 0.12);
   --cf-on-brand:      #0b0f0f;
   --cf-danger:        #f87171;
+  --cf-rank:          #f0904f;
+  --cf-on-rank:       #0b0f0f;
 
   --cf-dot:           rgba(255, 255, 255, 0.16);
   --cf-scrollbar:     #26302f;

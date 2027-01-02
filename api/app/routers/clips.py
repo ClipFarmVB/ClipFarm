@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import get_current_user_id, get_optional_user_id
 from app.database import get_db
-from app.models.clip import Clip, ActionType
+from app.models.clip import Clip, ActionType, is_discarded
 from app.models.correction import Correction
 from app.models.player import Player
 from app.models.game import Game
@@ -646,9 +646,7 @@ async def download_clip(
     # with no discarded branch, so it shows `unknown` where the card shows
     # `removed`. That disagreement predates this endpoint and is not resolved
     # here — the filename follows the grid, which is where a clip is picked.
-    discarded = "not_an_action" in (clip.labels or []) or (
-        clip.action_type is ActionType.unknown and not clip.confidence
-    )
+    discarded = is_discarded(clip)
     filename = clip_download_filename(
         game_title=game.title if identify else None,
         action="removed" if discarded else clip.action_type.value,

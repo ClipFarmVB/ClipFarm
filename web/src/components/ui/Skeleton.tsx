@@ -24,11 +24,13 @@ export function ClipCardSkeleton() {
 
 export function GameRowSkeleton() {
   return (
-    <div className="flex items-center gap-4 rounded-lg border border-border bg-surface px-4 py-3.5">
-      <div className="skeleton h-4 w-48 rounded" />
-      <div className="skeleton ml-auto h-3 w-20 rounded" />
-      <div className="skeleton h-5 w-16 rounded" />
-      <div className="skeleton h-3 w-14 rounded" />
+    <div className="flex items-center gap-4 py-3">
+      <div className="skeleton aspect-video w-28 shrink-0 rounded-md" />
+      <div className="flex-1 space-y-2">
+        <div className="skeleton h-4 w-40 max-w-full rounded" />
+        <div className="skeleton h-3 w-24 rounded" />
+      </div>
+      <div className="skeleton hidden h-5 w-40 rounded sm:block" />
     </div>
   );
 }

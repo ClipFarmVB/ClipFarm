@@ -244,6 +244,9 @@ rail appears at `lg`, as today.
   the top bar: the hero's *Get started* on the landing (see The landing page),
   the form's submit on sign in and sign up. The top bar's *Sign up* is the one
   exception. Everything else is secondary or ghost.
+  The Library leads with its newest finished game as a large card, whose *Open
+  game* is the primary; the header's *Upload* shows only where the rail does not
+  and is secondary (CF-581).
 
 ## Components
 
