@@ -91,12 +91,16 @@ is unreachable for a second reason as well: `is_follower` returns `False`
 unconditionally until CF-110 lands, so followers-tier content is owner-only
 regardless.
 
-The flag that does exist on `main` is `SOCIAL_ENABLED`, and `render.yaml` sets
-it to `"true"`, mounting `/users/*` and `/posts/*` in production. An earlier
+The flag that does exist on `main` is `SOCIAL_ENABLED`. Production's
+`.env.docker` sets it to `true` (checked 2026-12-15; the box template,
+`deploy/env.box.example`, defaults it to `false`), mounting `/users/*` and
+`/posts/*` in production. An earlier
 draft of this section said a `PUBLIC_POSTING_ENABLED` setting kept public
 posting off; on `main` no such setting exists.
 
 **That changes when #481 merges, and this section has to be re-read then.**
+(#481 has since merged; production's `.env.docker` has
+`PUBLIC_POSTING_ENABLED=false`, checked 2026-12-15.)
 CF-109b (#482) was merged into #481's branch, which is open against `main`. It
 adds `PATCH /clips/{clip_id}/visibility`, lets `create_post` raise a clip's
 tier through `raise_clip_visibility`, and replaces
@@ -104,7 +108,7 @@ tier through `raise_clip_visibility`, and replaces
 `test_visibility_write_paths_are_declared.py`. Owners can then set `followers`,
 which stays owner-only while `is_follower` returns `False`, and `public` only
 when a new `PUBLIC_POSTING_ENABLED` setting allows it. That setting defaults to
-off, #481's `render.yaml` sets it to `"false"`, and it gates the write only:
+off, production sets it to `false`, and it gates the write only:
 turning it off after it has been on does not hide rows already made public.
 Read this section as a countdown rather than a reassurance.
 
@@ -204,10 +208,10 @@ prevent, so it is stated rather than implied.
   objects with no row referencing them and nothing that will ever reclaim them —
   footage outliving the user's deletion of it.
 - Third parties. Supabase (auth + database), Cloudflare R2 (object storage),
-  Render (runs the api, the worker, the web app and the Redis key-value
-  store, per `render.yaml`), **Google Fonts** (the root layout loads its
-  stylesheet from `fonts.googleapis.com` on every page, so each visitor's
-  browser contacts Google), **Modal** and **Sentry** (errors from the api, the
+  AWS (one Lightsail instance runs the api, the worker, the web app and Redis,
+  per `DEPLOY_AWS.md`; Render did until CF-685), **Google Fonts** (the root
+  layout loads its stylesheet from `fonts.googleapis.com` on every page, so each
+  visitor's browser contacts Google), **Modal** and **Sentry** (errors from the api, the
   worker and the browser; performance tracing is off unless a sample rate is
   set, since `sentry_traces_sample_rate` and the web's
   `SENTRY_TRACES_SAMPLE_RATE` variables default to 0) all process this data.

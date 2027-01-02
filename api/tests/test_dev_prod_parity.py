@@ -2,12 +2,19 @@
 
 CF-224 shipped an OOM that could not be reproduced locally: the container had
 the whole host, so x264 reading 16 cores and using 16 cores was *correct* here
-and fatal on a 0.5-CPU Render instance. `docker-compose.yml` now pins the dev
-worker to whatever `render.yaml` gives the production one — and a comment
-saying so is exactly the kind of thing that rots, so it is a test instead.
+and fatal on a 0.5-CPU Render instance. `docker-compose.yml` pinned the dev
+worker to whatever `render.yaml` gave the production one — and a comment
+saying so is exactly the kind of thing that rots, so it was a test instead.
 
-These read the two files as text/YAML rather than starting anything; there is
-no Docker in CI.
+CF-685 moved production to one AWS box where the worker has no caps of its own
+(docker-compose.prod.yml), and CF-694 deleted `render.yaml`. There is no plan
+left to track, so the dev worker is now held to WORKER_PROFILE below: the size
+it last had in production. Re-sizing it against the box is CF-223's question;
+until someone answers it, these tests keep the profile from drifting by
+accident.
+
+These read the files as text/YAML rather than starting anything; there is no
+Docker in CI.
 """
 import re
 from pathlib import Path
@@ -16,20 +23,12 @@ import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
-# Render plan → (memory, CPUs), from https://render.com/pricing, checked
-# 2026-08-24. Only the plans this repo actually uses; an unknown one fails
-# loudly rather than silently skipping the check.
-#
-# This table is a copy of a vendor's spec sheet, which is the one kind of drift
-# this file cannot detect: if Render redefines `standard`, every assertion below
-# stays green while the dev worker stops matching the real box. Nothing here can
-# fix that — re-read the pricing page when a plan changes, or when a local run
-# and a production run disagree about memory for no reason either can explain.
-RENDER_PLANS = {
-    "starter": ("512m", "0.5"),
-    "standard": ("2g", "1.0"),
-    "pro": ("4g", "2.0"),
-}
+# The dev worker's pinned profile: Render's `standard` plan (2 GB / 1 CPU, per
+# https://render.com/pricing as checked 2026-08-24) with FFMPEG_THREADS=1, which
+# is what the production worker ran on from CF-240 until CF-685. A record now,
+# not a copy of a live plan — no vendor edit can move it, and changing it is a
+# decision (CF-223) to make here and in docker-compose.yml together.
+WORKER_PROFILE = {"memory": "2g", "cpus": "1.0", "ffmpeg_threads": "1"}
 
 
 # Every Compose field that caps a container's resources. The dev worker sets
@@ -80,13 +79,13 @@ def _has_deploy_resources(service) -> bool:
     return bool(node)
 
 
-# Services the VPS does not run, and why. docker-compose.prod.yml's header brings
-# up exactly `redis api worker`; everything else here has to be justified rather
-# than merely absent, because "absent from the overlay" is how a limit reaches
-# production unnoticed.
+# Services the VPS does not run, and why. The production box brings up
+# `caddy web api worker redis` (scripts/deploy-box.sh); everything else here has
+# to be justified rather than merely absent, because "absent from the overlay"
+# is how a limit reaches production unnoticed. `web` was skipped while the
+# frontend ran on Render; since CF-685 it runs on the box and is checked.
 NOT_ON_THE_VPS = {
     "db",    # Postgres is Supabase there, not a container (docker-compose.prod.yml)
-    "web",   # the frontend is on Render; that box is the backend only (DEPLOY.md)
     "eval",  # profile-gated, so no `up` on any box ever starts it
 }
 
@@ -150,20 +149,6 @@ def _env_map(service) -> dict[str, str]:
     )
 
 
-def _render_worker():
-    yaml = pytest.importorskip("yaml")
-
-    render = yaml.safe_load((REPO_ROOT / "render.yaml").read_text(encoding="utf-8"))
-    worker = next(
-        (s for s in render["services"] if s.get("name") == "clipfarm-worker"), None
-    )
-    assert worker is not None, (
-        "render.yaml has no service named `clipfarm-worker` — it was renamed or "
-        "removed, and every parity check in this file keys off that name"
-    )
-    return worker
-
-
 def _compose_service(path: Path, name: str):
     """One service out of a Compose file, saying which file and which name when
     it is not there — a bare KeyError names neither."""
@@ -210,7 +195,7 @@ def _assert_sets(filename: str, service, keys) -> None:
 
     Without it a deleted `mem_limit` reports `KeyError: 'mem_limit'` and the
     message written for exactly that case never prints — the failure mode
-    `_compose_service` and `_render_worker` exist to remove.
+    `_compose_service` exists to remove.
     """
     for key in keys:
         assert key in service, (
@@ -267,12 +252,6 @@ def _assert_no_interpolation(filename: str, service, prefix: str | None = None) 
         )
 
 
-def _worker_services():
-    prod = _render_worker()
-    dev = _compose_service(REPO_ROOT / "docker-compose.yml", "worker")
-    return prod, dev
-
-
 # Compose accepts `2g`, `2gb`, `2048m`, and a bare byte count.
 _UNITS = {"k": 1024, "m": 1024**2, "g": 1024**3}
 
@@ -304,19 +283,9 @@ def _default(expr: str) -> str:
     return expr[: -1].split(":-", 1)[1]
 
 
-def test_dev_worker_memory_and_cpu_track_the_render_plan():
-    prod, dev = _worker_services()
-
-    assert "plan" in prod, (
-        "render.yaml no longer gives clipfarm-worker a `plan` — Render then picks "
-        "its own default and the dev worker has nothing to track (CF-241)"
-    )
-    plan = prod["plan"]
-    assert plan in RENDER_PLANS, (
-        f"render.yaml puts clipfarm-worker on an unmapped plan `{plan}` — add its "
-        "memory/CPU to RENDER_PLANS here so the dev worker can track it"
-    )
-    memory, cpus = RENDER_PLANS[plan]
+def test_dev_worker_memory_and_cpu_match_the_pinned_profile():
+    dev = _compose_service(REPO_ROOT / "docker-compose.yml", "worker")
+    memory, cpus = WORKER_PROFILE["memory"], WORKER_PROFILE["cpus"]
 
     for key in ("mem_limit", "cpus"):
         assert key in dev, (
@@ -325,12 +294,13 @@ def test_dev_worker_memory_and_cpu_track_the_render_plan():
             "CF-241 (docker-compose.yml)"
         )
     assert _bytes(_default(str(dev["mem_limit"]))) == _bytes(memory), (
-        f"clipfarm-worker is on `{plan}` ({memory}) but the dev worker's mem_limit "
-        "defaults to a different size — move them together (docker-compose.yml)"
+        f"the pinned worker profile is {memory} but the dev worker's mem_limit "
+        "defaults to a different size — move them together (WORKER_PROFILE here, "
+        "docker-compose.yml)"
     )
     assert "memswap_limit" in dev, (
         "the dev worker sets mem_limit without memswap_limit, so Docker allows it "
-        f"{memory} of memory PLUS {memory} of swap. Render has no swap, so the OOM "
+        f"{memory} of memory PLUS {memory} of swap. Render had no swap, so the OOM "
         "this environment exists to reproduce would not fire here (docker-compose.yml)"
     )
     assert str(dev["memswap_limit"]) == str(dev["mem_limit"]), (
@@ -341,32 +311,18 @@ def test_dev_worker_memory_and_cpu_track_the_render_plan():
         "refuses to create the container (docker-compose.yml)"
     )
     assert float(_default(str(dev["cpus"]))) == float(cpus), (
-        f"clipfarm-worker is on `{plan}` ({cpus} CPU) but the dev worker's cpus "
-        "default differs — move them together (docker-compose.yml)"
+        f"the pinned worker profile is {cpus} CPU but the dev worker's cpus "
+        "default differs — move them together (WORKER_PROFILE here, "
+        "docker-compose.yml)"
     )
 
 
-def test_dev_worker_ffmpeg_threads_match_production():
+def test_dev_worker_ffmpeg_threads_match_the_pinned_profile():
     """The limits above are worth little if the process that OOMs under them is
     configured differently. FFMPEG_THREADS is the one setting CF-224 turned on.
     """
-    prod, dev = _worker_services()
-
-    assert "envVars" in prod, (
-        "render.yaml's clipfarm-worker has no envVars block at all — FFMPEG_THREADS "
-        "cannot be pinned there, and CF-224's whole point is that the value must be "
-        "chosen rather than inherited from the code default"
-    )
-    prod_threads = next(
-        (v["value"] for v in prod["envVars"] if v.get("key") == "FFMPEG_THREADS"),
-        None,
-    )
-    assert prod_threads is not None, (
-        "render.yaml no longer sets FFMPEG_THREADS on clipfarm-worker, so production "
-        "falls back to the code default (2) while the dev worker still pins a number. "
-        "Set it there again, or drop the pin here and retire this test — CF-224's "
-        "whole point is that the value must be chosen, not inherited"
-    )
+    dev = _compose_service(REPO_ROOT / "docker-compose.yml", "worker")
+    prod_threads = WORKER_PROFILE["ffmpeg_threads"]
     dev_env = _env_map(dev)
     assert "FFMPEG_THREADS" in dev_env, (
         "the dev worker no longer pins FFMPEG_THREADS, so it falls back to the code "
@@ -374,15 +330,11 @@ def test_dev_worker_ffmpeg_threads_match_production():
         "to close (docker-compose.yml)"
     )
     dev_threads = _default(dev_env["FFMPEG_THREADS"])
-    # str() on both sides: render.yaml quotes its value today, but YAML would
-    # hand back an int the moment someone unquotes it, and `"1" == 1` is False.
-    # The test would then fail with a message reading `1 != 1`.
-    prod_threads = str(prod_threads)
 
     assert dev_threads == prod_threads, (
-        f"production runs FFMPEG_THREADS={prod_threads} and the dev worker defaults "
-        f"to {dev_threads} — parity is the point (CF-241); raise it per-run with the "
-        "env var, or use the unconstrained `eval` service"
+        f"the pinned worker profile runs FFMPEG_THREADS={prod_threads} and the dev "
+        f"worker defaults to {dev_threads} — parity is the point (CF-241); raise it "
+        "per-run with the env var, or use the unconstrained `eval` service"
     )
 
 
@@ -448,9 +400,10 @@ def test_the_vps_overlay_states_every_dev_resource_limit():
     about it.
 
     `docker-compose.prod.yml` layers over the dev file, and Compose carries any
-    field the overlay does not mention. The VPS is a 2-3 vCPU / 2-4 GB box
-    running redis, api and worker together (DEPLOY.md), so inheriting Render's
-    2 GB / 1 CPU caps holds the whole backend to one core. Asserted rather than
+    field the overlay does not mention. The production box is 2 vCPU / 8 GB
+    running redis, api, worker, web and Caddy together (DEPLOY_AWS.md), so
+    inheriting the dev worker's 2 GB / 1 CPU caps holds the whole backend to one
+    core. Asserted rather than
     left to the overlay's comment, because the failure is silent: it looks like
     a slow box, not a misconfiguration.
     """
@@ -462,10 +415,10 @@ def test_the_vps_overlay_states_every_dev_resource_limit():
     # The UNION of both files, not just what the overlay declares. Iterating the
     # overlay's own services makes the worst case invisible: a service the
     # overlay never mentions inherits everything, silently, and silence is the
-    # thing this test exists to forbid. docker-compose.prod.yml declares only
-    # `api` and `worker`, but its header brings up `redis` too — so a cap added
-    # to redis in the base file would have reached the VPS with nothing to catch
-    # it, which is the original bug's exact shape.
+    # thing this test exists to forbid. docker-compose.prod.yml does not declare
+    # `redis`, but every box brings it up — so a cap added to redis in the base
+    # file would have reached the VPS with nothing to catch it, which is the
+    # original bug's exact shape.
     #
     # Anything genuinely not on that box is skipped BY NAME, so leaving a service
     # out is a decision someone wrote down rather than an omission.
@@ -486,7 +439,7 @@ def test_the_vps_overlay_states_every_dev_resource_limit():
             assert key in vps, (
                 f"docker-compose.yml caps `{name}`'s `{key}` and "
                 "docker-compose.prod.yml is silent about it, so the VPS inherits a "
-                "number chosen for Render's box. Say what this box should do: "
+                "number chosen for a laptop's parity profile. Say what this box should do: "
                 f"`{key}: !reset null` for no limit, or a value of its own — a "
                 "plain null is neither, and does not clear a base value"
             )
@@ -498,8 +451,8 @@ def test_the_vps_overlay_states_every_dev_resource_limit():
 
 
 def test_the_vps_overlay_pins_its_own_ffmpeg_threads():
-    """The dev default is Render's 1. The VPS is a different box, so the overlay
-    has to state a value rather than inherit one.
+    """The dev default is 1, what the worker ran on Render. The VPS is a
+    different box, so the overlay has to state a value rather than inherit one.
 
     Only that it is *stated*, not what it is: CF-223 may well conclude 1 is right
     for a 2-3 vCPU box sharing itself with redis and the api, and a test that
@@ -514,7 +467,7 @@ def test_the_vps_overlay_pins_its_own_ffmpeg_threads():
 
     assert "FFMPEG_THREADS" in env, (
         "docker-compose.prod.yml must pin FFMPEG_THREADS: the dev file defaults it "
-        "to Render's 1 (CF-241), and the VPS would inherit that silently. Pin it "
+        "to 1 (CF-241), and the VPS would inherit that silently. Pin it "
         "there — including if the right answer turns out to be the same number"
     )
 
@@ -530,17 +483,16 @@ def test_the_repro_overlay_still_reproduces_the_oom():
     _assert_no_interpolation("docker-compose.repro.yml", repro)
     _assert_sets("docker-compose.repro.yml", repro, ("mem_limit", "memswap_limit", "cpus"))
 
-    # Deliberately NOT RENDER_PLANS["starter"], though the numbers coincide today.
-    # That table tracks what Render sells *now* and its docstring says to update
-    # it when the pricing page changes; these are a measurement of the box CF-224
-    # died on in August 2026, which no vendor edit can revise. Sourcing them from
-    # there would let a `starter` re-spec silently resize the repro — and a
+    # Deliberately literal, not derived from WORKER_PROFILE or any plan table:
+    # these are a measurement of the box CF-224 died on in August 2026 (Render's
+    # `starter`), which no later decision can revise. Sourcing them from
+    # elsewhere would let an unrelated re-size silently resize the repro — and a
     # resized repro completes, which reads as "already fixed".
     memory, cpus = "512m", 0.5
 
     assert _bytes(str(repro["mem_limit"])) == _bytes(memory), (
         f"the repro overlay must cap memory at {memory} — the box CF-224 actually "
-        "died on, whatever Render currently calls that size"
+        "died on (Render's `starter` at the time), whatever anyone calls that size now"
     )
     assert str(repro["memswap_limit"]) == str(repro["mem_limit"]), (
         "the repro overlay must leave no swap: 512 MB of it is enough to carry the "

@@ -381,7 +381,8 @@ def test_write_routes_are_not_throttled(served_app):
 
 
 def test_the_health_routes_are_not_throttled():
-    # /healthz is Render's health check. Throttling it would cycle instances,
+    # /healthz is the platform health check (Render's, before CF-685). Throttling
+    # it would cycle instances,
     # which is a far worse outage than whatever the limit was protecting.
     from app.main import app
 

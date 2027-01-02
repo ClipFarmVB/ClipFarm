@@ -12,9 +12,9 @@ itself on boot) and puts the shared database back behind a deliberate step:
     DATABASE_URL=<pooler-uri> alembic upgrade head    # run once, on purpose
 
 Escape hatch: set ALEMBIC_ALLOW_REMOTE=1 to let a boot migrate a non-local host
-anyway. Nothing in this repo sets it — Render applies migrations once per deploy
-via `preDeployCommand` (see render.yaml), and the VPS path in DEPLOY.md runs
-them by hand.
+anyway. Nothing in this repo sets it — the production box applies migrations
+once per deploy via scripts/predeploy-migrate.sh (scripts/deploy-box.sh,
+DEPLOY_AWS.md), and the VPS path in DEPLOY.md runs them by hand.
 
 Exits 0 when it skips, so the `&& uvicorn …` chain still starts the API.
 """

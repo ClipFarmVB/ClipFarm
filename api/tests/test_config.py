@@ -1,15 +1,16 @@
 """CF-172 — a production start must fail on missing config, not fall back to it.
 
 The failure this guards against was silent by construction. Render's env group
-only creates keys that carry a literal `value:`, so every `sync: false` key is
-absent until a human pastes it in — and the api's `database_url` had a working
-localhost default underneath, so an absent `DATABASE_URL` produced
-`Connect call failed ('127.0.0.1', 5432)` from the pre-deploy migration rather
-than anything naming the variable. The Supabase and R2 credentials are the same
-shape and fail even later, at the first auth check or upload.
+(production until CF-685) only created keys that carried a literal `value:`, so
+every `sync: false` key was absent until a human pasted it in — and the api's
+`database_url` had a working localhost default underneath, so an absent
+`DATABASE_URL` produced `Connect call failed ('127.0.0.1', 5432)` from the
+pre-deploy migration rather than anything naming the variable. The Supabase and
+R2 credentials are the same shape and fail even later, at the first auth check
+or upload. The AWS box's hand-filled `.env.docker` has the same shape.
 
-Two halves are tested here: the validator itself, and the two deployment files
-that turn it on. The second half matters as much as the first — a guard the
+Two halves are tested here: the validator itself, and the deployment files that
+turn it on. The second half matters as much as the first — a guard the
 production config never enables is not a guard.
 """
 
@@ -132,7 +133,19 @@ def test_blank_credential_counts_as_missing(clean_env):
     assert "R2_SECRET_ACCESS_KEY" in str(exc.value)
 
 
-def test_render_states_the_public_posting_decision_rather_than_defaulting_to_it():
+def _box_template_value(key: str) -> str | None:
+    """The value `deploy/env.box.example` gives `key`, or None if it has no
+    `KEY=` line. The production box's `.env.docker` is copied from that file
+    (DEPLOY_AWS.md), so what it states is what a fresh box starts with."""
+    text = (REPO_ROOT / "deploy" / "env.box.example").read_text(encoding="utf-8")
+    for line in text.splitlines():
+        name, sep, value = line.partition("=")
+        if sep and not name.lstrip().startswith("#") and name.strip() == key:
+            return value.strip()
+    return None
+
+
+def test_box_template_states_the_public_posting_decision_rather_than_defaulting_to_it():
     """PUBLIC_POSTING_ENABLED must be set explicitly, either way.
 
     Deliberately NOT asserted to be `false`. Turning it on is a decision the
@@ -141,84 +154,52 @@ def test_render_states_the_public_posting_decision_rather_than_defaulting_to_it(
     make that a code change instead of a deploy change — which is the opposite
     of why it is a flag.
 
-    What is asserted is that the blueprint says *something*: a literal `value:`,
-    not `sync: false` and not absent. Left to the code default it would still
-    be off today, but whether owners may set youth-sports footage `public` is
-    a decision the blueprint should state on its face rather than inherit, and
-    a `sync: false` is missing in exactly the case that matters — a fresh apply
-    where nobody has filled the group in.
+    What is asserted is that the box's template says *something*: a literal
+    `true` or `false`, not a blank and not absent. Left to the code default it
+    would still be off today, but whether owners may set youth-sports footage
+    `public` is a decision the deploy config should state on its face rather
+    than inherit. This was a `render.yaml` check until CF-694 removed the
+    Blueprint; `deploy/env.box.example` is what a fresh box is filled from now.
     """
-    yaml = pytest.importorskip("yaml")
-
-    render = yaml.safe_load((REPO_ROOT / "render.yaml").read_text(encoding="utf-8"))
-    api = next(s for s in render["services"] if s.get("name") == "clipfarm-api")
-    entry = next(
-        (v for v in api["envVars"] if v.get("key") == "PUBLIC_POSTING_ENABLED"), None
-    )
-    assert entry is not None, (
-        "render.yaml must state PUBLIC_POSTING_ENABLED on clipfarm-api — the flag "
+    value = _box_template_value("PUBLIC_POSTING_ENABLED")
+    assert value is not None, (
+        "deploy/env.box.example must state PUBLIC_POSTING_ENABLED — the flag "
         "that decides whether owners may set a clip or a post to public"
     )
-    assert entry.get("value") in {"true", "false"}, (
-        "it must carry a literal value; `sync: false` is absent on a fresh apply"
+    assert value in {"true", "false"}, (
+        "it must carry a literal true or false; compose passes a blank as an "
+        "empty string, which the api rejects for a boolean and will not start"
     )
 
 
-def test_render_sets_the_proxy_hop_count_the_limiter_depends_on():
+def test_box_template_sets_the_proxy_hop_count_the_limiter_depends_on():
     """Without this, per-caller limiting silently does not work in production.
 
     uvicorn rewrites `request.client` from X-Forwarded-For only when the peer
-    is in --forwarded-allow-ips (default 127.0.0.1), and
-    scripts/render-start-api.sh passes no override — so on Render every request
-    presents the platform router's address. Left at the default of 0, the
-    limiter puts the whole internet in one bucket and throttles every reader
-    together: strictly worse than no limiter, and green in every local test.
-
-    A literal `value:`, not `sync: false`, for the same reason ENVIRONMENT is
-    pinned above — a value nobody has filled in is exactly the case this
-    guards.
+    is in --forwarded-allow-ips (default 127.0.0.1), and the api's start
+    command passes no override — so on the box every request presents Caddy's
+    address (deploy/Caddyfile), as it presented Render's router before CF-685.
+    Left at the default of 0, the limiter puts the whole internet in one bucket
+    and throttles every reader together: strictly worse than no limiter, and
+    green in every local test.
     """
-    yaml = pytest.importorskip("yaml")
-
-    render = yaml.safe_load((REPO_ROOT / "render.yaml").read_text(encoding="utf-8"))
-    api = next(s for s in render["services"] if s.get("name") == "clipfarm-api")
-    entry = next(
-        (v for v in api["envVars"] if v.get("key") == "RATE_LIMIT_TRUSTED_PROXY_HOPS"),
-        None,
+    value = _box_template_value("RATE_LIMIT_TRUSTED_PROXY_HOPS")
+    assert value, (
+        "deploy/env.box.example must set RATE_LIMIT_TRUSTED_PROXY_HOPS, or the "
+        "rate limiter identifies every caller as Caddy"
     )
-    assert entry is not None, (
-        "render.yaml must set RATE_LIMIT_TRUSTED_PROXY_HOPS on clipfarm-api, or "
-        "the rate limiter identifies every caller as Render's router"
+    assert int(value) >= 1, (
+        "Caddy is one proxy in front of uvicorn; 0 means the limiter reads "
+        "Caddy's address instead of the client's"
     )
-    assert int(entry.get("value", 0)) >= 1, (
-        "Render puts exactly one proxy in front of uvicorn; 0 means the limiter "
-        "reads the router's address instead of the client's"
-    )
-
-
-def test_render_blueprint_turns_the_guard_on_without_a_human_step():
-    """`ENVIRONMENT` must carry a literal `value:`, never `sync: false`.
-
-    A `sync: false` guard would be absent in precisely the situation it exists
-    to catch — the fresh apply where nobody has filled the group in yet.
-    """
-    yaml = pytest.importorskip("yaml")
-
-    render = yaml.safe_load((REPO_ROOT / "render.yaml").read_text(encoding="utf-8"))
-    shared = next(g for g in render["envVarGroups"] if g["name"] == "clipfarm-shared")
-    entry = next(v for v in shared["envVars"] if v.get("key") == "ENVIRONMENT")
-
-    assert entry.get("value") == "production", (
-        "render.yaml must pin ENVIRONMENT=production in clipfarm-shared, or the "
-        "required-settings check never runs in production"
-    )
-    assert "sync" not in entry
 
 
 def test_vps_compose_turns_the_guard_on_for_both_services():
-    """The other production path (CF-41). api and worker share one `.env.docker`
-    with the dev stack, where the defaults are supposed to work — so production
-    mode is pinned in the override file, not in the env file.
+    """The production path: the AWS box (CF-685) and the self-hosted VPS
+    (CF-41) both run this overlay. api and worker share one `.env.docker` with
+    the dev stack, where the defaults are supposed to work — so production mode
+    is pinned in the override file, not in the env file, and arrives without a
+    human step.
     """
     yaml = pytest.importorskip("yaml")
 
@@ -235,7 +216,8 @@ def test_vps_compose_turns_the_guard_on_for_both_services():
 
 
 def test_empty_database_url_counts_as_missing(clean_env):
-    """The literal Render shape: a key added to the group and left blank.
+    """The literal `.env.docker` shape: `DATABASE_URL=` with nothing after it
+    (on Render, before CF-685, a key added to the group and left blank).
 
     Distinct from the localhost-default path above — there the variable is
     absent and pydantic supplies the default; here it is present and empty, so
@@ -264,8 +246,8 @@ def test_required_names_are_real_fields_with_the_expected_env_names(clean_env):
     Both halves need pinning. A typo'd field name would otherwise surface as an
     AttributeError inside the validator — on a production box, at boot, which is
     exactly the situation this whole change exists to make legible. And the env
-    names are what operators paste into the dashboard, so they must match the
-    ones documented in render.yaml.
+    names are what operators type into `.env.docker`, so they must match the
+    ones the templates document.
     """
     for field in REQUIRED_IN_PRODUCTION + REQUIRED_IN_PRODUCTION_WORKER:
         assert field in Settings.model_fields, f"{field} is not a Settings field"
@@ -418,25 +400,30 @@ def test_every_required_variable_has_a_slot_in_the_env_template():
     displaced one level. Commented lines count; an operator needs the name and
     the explanation, not an active default.
     """
-    template = (REPO_ROOT / ".env.docker.example").read_text(encoding="utf-8")
+    # deploy/env.box.example is the production box's template (CF-685), and the
+    # same argument holds there with more force: that box IS production.
+    for filename in (".env.docker.example", "deploy/env.box.example"):
+        template = (REPO_ROOT / filename).read_text(encoding="utf-8")
 
-    for field in REQUIRED_IN_PRODUCTION + REQUIRED_IN_PRODUCTION_WORKER:
-        name = Settings.env_name_for(field)
-        assert name in template, (
-            f"{name} is required in production but .env.docker.example never "
-            "mentions it — the VPS operator gets a boot refusal naming a "
-            "variable their template has no slot for"
-        )
+        for field in REQUIRED_IN_PRODUCTION + REQUIRED_IN_PRODUCTION_WORKER:
+            name = Settings.env_name_for(field)
+            assert name in template, (
+                f"{name} is required in production but {filename} never "
+                "mentions it — the operator gets a boot refusal naming a "
+                "variable their template has no slot for"
+            )
 
 
 def test_the_error_message_points_at_both_deploy_paths():
-    """Render and the VPS supply these differently, and the message is read on
-    both. Naming only `sync: false` and DEPLOY_RENDER.md sends a VPS operator to
-    a mechanism that does not exist on their box.
+    """The production box and the VPS are configured from different files and
+    documented in different runbooks, and the message is read on both. (It named
+    Render's `sync: false` and DEPLOY_RENDER.md until CF-694 — which would now
+    send an operator to a mechanism that no longer exists anywhere.)
     """
     message = production_config_error(["DATABASE_URL"])
 
-    assert "DEPLOY_RENDER.md" in message
+    assert "DEPLOY_AWS.md" in message
+    assert "DEPLOY_RENDER.md" not in message
     assert "DEPLOY.md" in message
     assert ".env.docker" in message
 
@@ -1727,10 +1714,11 @@ def test_a_boot_error_names_every_pydantic_error_not_just_the_first(
 
 def test_the_cors_message_points_at_both_deploy_paths():
     """Same requirement as CF-172's message, for the same reason: this one is
-    read on Render and on the VPS."""
+    read on the production box and on the VPS."""
     message = cors_origins_error(["'*' is bad"])
 
-    assert "DEPLOY_RENDER.md" in message
+    assert "DEPLOY_AWS.md" in message
+    assert "DEPLOY_RENDER.md" not in message
     assert "DEPLOY.md" in message
     assert ".env.docker" in message
 

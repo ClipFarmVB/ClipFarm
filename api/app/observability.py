@@ -152,7 +152,7 @@ def _secret_values() -> tuple[str, ...]:
         settings.modal_token_secret,
         settings.jwt_secret,
         os.environ.get("ROBOFLOW_API_KEY", ""),
-        # Connection URLs embed passwords (Supabase DB password, Render Redis
+        # Connection URLs embed passwords (Supabase DB password, a hosted Redis
         # password) and routinely appear verbatim in asyncpg/SQLAlchemy/redis
         # connection errors — the most common thing an error tracker sees.
         *connection_urls,

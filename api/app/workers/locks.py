@@ -11,7 +11,7 @@ refresh (CF-37) separately handles sequential re-runs.
 **Why Postgres and not Redis.** The original lock was `SET NX EX` with a TTL
 deliberately longer than the broker visibility timeout — correct against a
 *slow* task, but a TTL has no relationship to whether the holder is still alive.
-A hard-killed worker (every Render deploy does this) left its lock behind for
+A hard-killed worker (every Render deploy did this) left its lock behind for
 the full TTL, so the requeued copy found it held, no-opped, and the game sat in
 `processing` for ~3h with nothing working on it. That stranding is what #149's
 reaper existed to clean up after.

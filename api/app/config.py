@@ -14,10 +14,12 @@ LOCAL_CORS_ORIGINS = "http://localhost:3000,http://127.0.0.1:3000"
 
 
 # ── Production config guard (CF-172) ───────────────────────────────
-# Render's env group only creates keys that carry a literal `value:`; every
-# `sync: false` key is invisible until a human pastes it in. So on a fresh
-# blueprint apply these are simply absent, and each one fails late and
-# unrecognisably: DATABASE_URL falls back to the local default and the
+# Written for Render, where production ran until CF-685: its env group only
+# created keys that carried a literal `value:`, and every `sync: false` key was
+# invisible until a human pasted it in. The AWS box has the same shape one file
+# over — a key missing from, or left blank in, its hand-filled .env.docker
+# (deploy/env.box.example). Either way these are simply absent, and each one
+# fails late and unrecognisably: DATABASE_URL falls back to the local default and the
 # pre-deploy migration dies with `Connect call failed ('127.0.0.1', 5432)`,
 # which reads as a Supabase outage; a blank R2 or Supabase credential
 # survives boot and fails at the first upload or auth check instead.
@@ -65,9 +67,10 @@ REQUIRED_IN_PRODUCTION_WORKER = (
 
 
 # Fields whose local default is indistinguishable from "never set". Checked in
-# addition to emptiness, not instead of it — a key added to the Render group and
-# left blank arrives as "" and never reaches the default at all, so both paths
-# have to be covered.
+# addition to emptiness, not instead of it — a key present but left blank
+# (`DATABASE_URL=` in .env.docker, or a blank key in the Render group before
+# CF-685) arrives as "" and never reaches the default at all, so both paths have
+# to be covered.
 LOCAL_DEFAULT_SENTINELS = {
     "database_url": LOCAL_DATABASE_URL,
     "cors_origins": LOCAL_CORS_ORIGINS,
@@ -83,19 +86,18 @@ def production_config_error(missing: list[str]) -> str:
     return (
         "ENVIRONMENT=production but these required settings are not set: "
         + ", ".join(missing)
-        + ". On Render these are declared `sync: false`, which means Render "
-        "does not create them at all — they stay absent until someone adds "
-        "them in the dashboard (DEPLOY_RENDER.md § Fill the secrets). On the "
-        "VPS stack they come from .env.docker (DEPLOY.md § 4). Note that "
-        "DATABASE_URL and CORS_ORIGINS have working localhost defaults, so "
-        "\"unset\" here can mean the default is still in place."
+        + ". On the production box they come from ~/clipfarm/shared/.env.docker, "
+        "filled in by hand from deploy/env.box.example (DEPLOY_AWS.md § Settings "
+        "and secrets). On the VPS stack they come from .env.docker (DEPLOY.md "
+        "§ 4). Note that DATABASE_URL and CORS_ORIGINS have working localhost "
+        "defaults, so \"unset\" here can mean the default is still in place."
     )
 
 
 # ── CORS origin shape guard (CF-235) ───────────────────────────────
 # CF-172 above catches CORS_ORIGINS *unset*. It cannot catch it being *wrong*,
-# and the value is `sync: false` — pasted by a human into the Render dashboard,
-# never reviewed as code.
+# and the value is typed by a human into the box's .env.docker (the Render
+# dashboard, before CF-685), never reviewed as code.
 #
 # Why a wildcard is not merely untidy: main.py sets allow_credentials=True. With
 # "*" in allow_origins Starlette sets preflight_explicit_allow_origin, so a
@@ -581,8 +583,8 @@ def cors_origins_error(problems: list[str]) -> str:
         "ENVIRONMENT=production but CORS_ORIGINS is not usable:\n"
         + "\n".join(f"  - {problem}" for problem in problems)
         + "\nIt is a comma-separated list of bare origins, e.g. "
-        "`https://clipfarm.ca,https://www.clipfarm.ca`. On Render it is "
-        "`sync: false` and pasted by hand (DEPLOY_RENDER.md § Fill the "
+        "`https://clipfarm.ca,https://www.clipfarm.ca`. On the production box "
+        "it is typed by hand into .env.docker (DEPLOY_AWS.md § Settings and "
         "secrets); on the VPS it comes from .env.docker (DEPLOY.md § 4)."
     )
 
@@ -599,9 +601,9 @@ class Settings(BaseSettings):
     # demanding secrets. This flag defaults the other way round, so the safe
     # default for each is its own default.
     #
-    # Every real deployment sets it: render.yaml pins it in the clipfarm-shared
-    # group with a literal `value:` (not `sync: false`), so it arrives without a
-    # human step — the guard cannot be the thing you forgot to fill in.
+    # Every real deployment sets it: docker-compose.prod.yml pins it on the api
+    # and the worker, not in .env.docker, so it arrives without a human step —
+    # the guard cannot be the thing you forgot to fill in.
     environment: str = "development"
     debug: bool = False  # Enables dev fallbacks (DEV_USER_ID auth, etc.)
     # Whether the pose-first fallback scan may return `_stub_detections` —
@@ -693,12 +695,12 @@ class Settings(BaseSettings):
     # core count, which in a container is the host's — on Render's 16-core hosts
     # x264 spawned ~24 encoder threads and its per-thread 1080p frame buffers
     # OOM-killed the worker on its then-512 MB plan. The right value follows the
-    # instance plan, not the host. 2 is the safe default for any container;
-    # production sets 1 in render.yaml. That 1 was measured at 0.5 CPU, where a
-    # second encoder thread was pure memory cost; the worker is on a whole CPU
-    # since CF-240 and 1 was carried over deliberately rather than re-tuned in
-    # the same change (CF-223 measures it). Raise it in the env when the box
-    # actually has cores to use.
+    # instance, not the host. 2 is the safe default for any container. Production
+    # on Render set 1, measured at 0.5 CPU, where a second encoder thread was pure
+    # memory cost, and kept it on a whole CPU after CF-240. The AWS box (CF-685)
+    # pins 4 in docker-compose.prod.yml — the VPS overlay's number, carried over
+    # rather than re-tuned (CF-223 measures it). Raise it in the env when the
+    # box actually has cores to use.
     #
     # ge=1 because 0 is not "no threads" to ffmpeg — it is the *auto* sentinel,
     # which restores exactly the host-sized pool this setting exists to prevent,
@@ -847,8 +849,8 @@ class Settings(BaseSettings):
     # and worker with a pydantic validation error — not a curated message like
     # production_config_error's. That is the intended trade (a misconfigured
     # builder is worse than a refused boot), and it is safe to make because no
-    # deploy file sets CONDENSE_MODE: render.yaml, the compose files and
-    # .env.docker.example all leave it at this default.
+    # deploy file sets CONDENSE_MODE: the compose files, .env.docker.example and
+    # deploy/env.box.example all leave it at this default.
     #
     # What rolling back does NOT restore: the 2%-trim floor
     # (CONDENSE_MIN_TRIM_FRACTION in workers/tasks.py) is new in CF-187 and
@@ -957,7 +959,7 @@ class Settings(BaseSettings):
     # Every new account sees this game, so which footage it names is a recorded
     # decision, not a config tweak: the current one is on CF-571 (#581), and
     # changing the source needs it made again. In production the value lives
-    # in the Render dashboard on clipfarm-api (render.yaml declares the key);
+    # in the box's .env.docker (deploy/env.box.example declares the key);
     # clearing it turns the demo off without a log line. README's
     # `sample_game_id` row has the full set of rules.
     sample_game_id: str = ""
@@ -987,16 +989,18 @@ class Settings(BaseSettings):
     # THE NUMBER OF REVERSE PROXIES IN FRONT OF THIS PROCESS, and the setting
     # most likely to be wrong, because it is silent in both directions.
     #
-    # uvicorn's own --forwarded-allow-ips defaults to 127.0.0.1 and
-    # scripts/render-start-api.sh passes nothing, so on Render `request.client`
-    # is the platform router for every request on Earth. Left at 0 there, the
-    # whole internet shares one bucket and the limiter throttles every reader
-    # at once — strictly worse than no limiter, and green in every local test.
+    # uvicorn's own --forwarded-allow-ips defaults to 127.0.0.1 and the api's
+    # start command passes nothing, so behind a proxy `request.client` is the
+    # proxy for every request on Earth (Render's router until CF-685; Caddy on
+    # the AWS box now). Left at 0 there, the whole internet shares one bucket and
+    # the limiter throttles every reader at once — strictly worse than no
+    # limiter, and green in every local test.
     # Set too high, a caller picks their own bucket by sending their own
     # X-Forwarded-For.
     #
-    # 0 is right for a direct-to-uvicorn run (docker compose, local dev). Render
-    # sets 1 in render.yaml; any VPS with Caddy or nginx in front wants 1 too
+    # 0 is right for a direct-to-uvicorn run (docker compose, local dev). The
+    # production box sets 1 for its Caddy (deploy/env.box.example,
+    # deploy/Caddyfile); any VPS with Caddy or nginx in front wants 1 too
     # (DEPLOY.md).
     rate_limit_trusted_proxy_hops: int = Field(default=0, ge=0)
     # Exposure A — handle-keyed enumeration. A wordlist walk needs thousands of

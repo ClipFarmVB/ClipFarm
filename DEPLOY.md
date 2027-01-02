@@ -1,18 +1,17 @@
 # Self-hosted backend on a VPS (CF-41) — *alternative*, not the production path
 
-> **Production is [`DEPLOY_RENDER.md`](./DEPLOY_RENDER.md) (CF-68).** ClipFarm
-> deploys the full stack (web + api + worker + broker) on Render as managed
-> infrastructure. This runbook is kept as a **self-hosted alternative** — a
-> Render escape hatch, and a cheap always-on box for long-running batch work
-> (reprocessing footage, the CF-55 eval harness).
+> **Production is [`DEPLOY_AWS.md`](./DEPLOY_AWS.md) (CF-685).** ClipFarm
+> runs the full stack (web + api + worker + redis, with Caddy for HTTPS) on one
+> AWS Lightsail box under Docker Compose, deployed by `scripts/ship-to-box.sh`.
+> It ran on Render until CF-685. This runbook is the older, backend-only version
+> of the same idea (CF-41), kept as a cheap always-on box for long-running batch
+> work (reprocessing footage, the CF-55 eval harness).
 >
 > **Don't use it as a staging environment.** Staging is only useful with parity,
-> and this differs from Render prod in every deployment-shaped dimension:
-> runtime (compose vs Render services), secrets (plaintext `.env.docker` vs a
-> secret store), migration timing (a manual step vs `preDeployCommand`), TLS, and Key
-> Value persistence. It would pass while prod fails and vice versa. A real
-> staging environment is **CF-152**, as a second service group in the Render
-> Blueprint.
+> and this differs from production in deployment-shaped ways: no web app and no
+> Caddy, migrations by hand rather than by `scripts/deploy-box.sh`, and whatever
+> host you happen to pick. It would pass while prod fails and vice versa. A real
+> staging environment is **CF-152**.
 >
 > Not exercised by CI — treat it as best-effort and expect some drift.
 
@@ -58,12 +57,12 @@ A **Hetzner CPX21 (3 vCPU / 4 GB, ~€8/mo)** or a DigitalOcean / EC2 equivalent
 is plenty; the older 8 GB recommendation here was sized for torch. No GPU on
 this box — Modal owns every model.
 
-> This is in the same range as the Render worker's `standard` (2 GB) plan, and
-> asks for more because **this box runs all three services in one place**
-> (redis, api and the worker), where Render splits them across instances. For
-> the worker process alone the peak is `libx264` during cutting at ~400 MB, with
-> the ~150 MB audio energy envelope behind it; see the headroom note in
-> `render.yaml`.
+> This is in the same range as the `standard` (2 GB) plan the worker had on
+> Render before CF-685, and asks for more because **this box runs all three
+> services in one place** (redis, api and the worker), where Render split them
+> across instances. For the worker process alone the peak is `libx264` during
+> cutting at ~400 MB, with the ~150 MB audio energy envelope behind it (CF-224,
+> CF-240).
 
 ---
 
@@ -162,11 +161,13 @@ the API, and the Celery worker (`--pool=solo`, one job at a time).
 >
 > Coordinate it with the team, per the "shared DB" warning in the README.
 >
-> CF-68 (#98) made migrations a deliberate step on the Render path via
-> `preDeployCommand`; CF-189 closes the same hole here, from the other side — by
-> refusing rather than by scheduling. The paths still differ in *timing*: Render
-> applies them automatically once per deploy, this box waits for the command
-> above. That remains a parity gap, just no longer a silent one.
+> CF-68 (#98) made migrations a deliberate step on the production path — then
+> Render's `preDeployCommand`, now `scripts/predeploy-migrate.sh`, which
+> `scripts/deploy-box.sh` runs once per deploy (CF-685). CF-189 closes the same
+> hole here, from the other side — by refusing rather than by scheduling. The
+> paths still differ in *timing*: production applies them automatically once
+> per deploy, this box waits for the command above. That remains a parity gap,
+> just no longer a silent one.
 
 ## 6. Verify end-to-end
 
@@ -213,8 +214,8 @@ docker compose -f docker-compose.yml -f docker-compose.prod.yml down    # stop a
 **TLS / public exposure.** This runbook leaves the API on plain `:8000`
 behind the firewall. Do **not** expose it to the internet without TLS — front
 it with a reverse proxy (Caddy/nginx/Cloudflare Tunnel) terminating HTTPS.
-Domains, TLS and a proper edge are handled for you on the production path
-(**CF-68**, Render) — this box is deliberately firewalled instead.
+Domains and TLS are handled by Caddy on the production box (`deploy/Caddyfile`,
+[`DEPLOY_AWS.md`](./DEPLOY_AWS.md)) — this box is deliberately firewalled instead.
 
 **If you do put a proxy in front, set `RATE_LIMIT_TRUSTED_PROXY_HOPS` to the
 number of hops (normally `1`).** The anonymous read endpoints are limited per
@@ -260,7 +261,8 @@ own if you supply Redis rather than using the compose stack's image.
   filter on. Then worker errors report like anywhere else.
 - **Supabase auto-pause.** The worker depends on Supabase; the keepalive from
   **CF-18** already guards against the free-tier idle pause.
-- **This is not CF-68's backend tier.** It was written expecting to be, but CF-68
-  went with Render (`render.yaml` + [`DEPLOY_RENDER.md`](./DEPLOY_RENDER.md)),
-  which provisions its own managed services — nothing in this runbook is reused
-  there. The two are alternative hosting strategies; production is Render.
+- **This is not the production box.** It was written expecting to become CF-68's
+  backend tier, but CF-68 went with Render, and CF-685 then moved production to
+  its own AWS box ([`DEPLOY_AWS.md`](./DEPLOY_AWS.md)), which shares
+  `docker-compose.prod.yml` with this runbook but adds the web app, Caddy and a
+  scripted deploy. Production is that box, not this one.

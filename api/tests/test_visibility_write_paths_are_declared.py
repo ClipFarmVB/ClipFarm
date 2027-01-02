@@ -8,8 +8,9 @@ the setter's diff.
 
 Deleting it *wholesale* was more than that decision justified, and this file is
 the difference. CF-109b made exactly two clip write paths legitimate. It made
-none for games, and it asserts in three separate places — `models/visibility.py`,
-`render.yaml`, and the setter's own docstring — that a game setter is
+none for games, and it asserted in three separate places — `models/visibility.py`,
+`render.yaml` (until CF-694 removed it), and the setter's own docstring — that a
+game setter is
 *deliberately* absent rather than merely pending, because raising a game
 publishes every clip in it. Without this file that claim is prose: adding
 `game.visibility = ...` to the game-rename endpoint would silently publish
@@ -298,8 +299,8 @@ def test_only_the_declared_functions_widen_a_clip_and_nothing_widens_a_game(path
         f"{rel} writes a clip's or a game's visibility: {writes}.\n"
         "A GAME write is not allowed anywhere: raising a game publishes every "
         "clip in it, which is the silent side effect create_post's 409 exists "
-        "to prevent, and models/visibility.py and render.yaml both state that "
-        "no such path exists.\n"
+        "to prevent, and models/visibility.py states that no such path "
+        "exists.\n"
         "A CLIP write is allowed only inside "
         f"{sorted(_DECLARED_CLIP_WRITERS)} — those two functions, not those two "
         "files — because only they gate the tier on PUBLIC_POSTING_ENABLED "
