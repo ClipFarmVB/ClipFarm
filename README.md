@@ -57,7 +57,8 @@ Celery worker  ──  process_game_task()  (api/app/workers/tasks.py)
     │     └─ drop rallies below highlight_score_threshold (0.50)
     │
     ├─ 3. POSE REFINEMENT (survivors only)         (ml/pipeline/detect.py)
-    │     └─ classify_within_windows() ← YOLOv8-pose (Modal GPU) overrides action label if more confident
+    │     └─ classify_within_windows() ← YOLOv8-pose overrides action label if more confident
+    │                                    Modal GPU, one call per rally, up to 10 at once (CF-703)
     │
     ├─ 4. Audio confidence weighting               (ml/pipeline/audio.py)
     │

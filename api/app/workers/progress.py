@@ -18,7 +18,7 @@ logger = logging.getLogger(__name__)
 # across three games (8/10/41 min) in the Modal-tracking, CLIP-off regime.
 # The per-unit rates behind these numbers:
 #   tracking (Modal)  ~16-19 s / video-minute
-#   refining (pose)   ~5.6 s / rally
+#   refining (pose)   ~5.6 s / rally (one at a time; see _MODAL_POSE_WEIGHT)
 #   cutting           ~8-12 s / clip
 #   condensing        ~0.4-0.6 s / kept-second
 # This base table is the LOCAL-CPU regime (tracking_ball is the slow path);
@@ -55,6 +55,10 @@ _CACHE_HIT_TRACKING_WEIGHT = 2.0
 # ~27-30% of a condense-on run — far more than the old guess of 12.
 _MODAL_TRACKING_WEIGHT = 27.0
 
+# Pose with a GPU call per rally (CF-703): 67-85 s on a 31-min game with 42
+# rallies, whose tracking span is ~500 s for 27 units.
+_MODAL_POSE_WEIGHT = 4.0
+
 # Condensing re-encodes only the kept footage; measured ~0.41-0.61 s of encode
 # per second kept. Used to re-price the condensing span once the keep-windows
 # (and thus kept-seconds) are known at runtime — see rebudget_final_stage.
@@ -78,6 +82,8 @@ def compute_stage_spans(
     weights = dict(_BASE_WEIGHTS)
     if modal_encode:
         weights["cutting_clips"] = weights["condensing"] = _MODAL_ENCODE_WEIGHT
+    if modal:
+        weights["refining_actions"] = _MODAL_POSE_WEIGHT
     if not condense:
         weights.pop("condensing")
     if ball_cache_hit:

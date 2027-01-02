@@ -67,9 +67,23 @@ def test_modal_tracking_sits_between_cache_hit_and_local():
     assert _tracking_width(hit) < _tracking_width(modal) < _tracking_width(local)
 
 
+def _width(spans, stage):
+    return spans[stage][1] - spans[stage][0]
+
+
 def test_cache_hit_wins_over_modal():
-    assert compute_stage_spans(True, ball_cache_hit=True, modal=True) == \
-        compute_stage_spans(True, ball_cache_hit=True, modal=False)
+    """Compared with a stage neither changes, since pose is priced for Modal too."""
+    modal = compute_stage_spans(True, ball_cache_hit=True, modal=True)
+    local = compute_stage_spans(True, ball_cache_hit=True, modal=False)
+    assert _tracking_width(modal) / _width(modal, "downloading") == pytest.approx(
+        _tracking_width(local) / _width(local, "downloading")
+    )
+
+
+def test_pose_on_modal_takes_a_smaller_share_than_one_rally_at_a_time():
+    modal = compute_stage_spans(True, ball_cache_hit=True, modal=True)
+    local = compute_stage_spans(True, ball_cache_hit=True, modal=False)
+    assert _width(modal, "refining_actions") < _width(local, "refining_actions") / 2
 
 
 @pytest.mark.parametrize("modal", [False, True])

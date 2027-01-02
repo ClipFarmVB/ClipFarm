@@ -120,6 +120,15 @@ def test_a_video_that_never_decodes_is_not_a_stream_error(detect, monkeypatch):
     assert [w["action"] for w in out] == ["spike", "dig", "set"]
 
 
+def test_no_frames_is_a_stream_error_once_the_caller_has_read_the_source(detect, monkeypatch):
+    """One rally per call (CF-703): without this, a stream that died between the
+    probe and the seek would hand back the trajectory label as if it were fine."""
+    monkeypatch.setattr(detect._cv2, "VideoCapture", lambda p: FakeCapture(frames=0))
+
+    with pytest.raises(detect.PoseStreamError):
+        detect.classify_within_windows("http://signed/v.mp4", WINDOWS[:1], source_reads=True)
+
+
 # ── CF-255: per-window progress ──────────────────────────────────────────────
 
 def test_progress_reports_the_fraction_of_windows_finished(detect, monkeypatch):

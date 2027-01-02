@@ -174,23 +174,37 @@ class _NotFound(Exception):
     """Stands in for `modal.exception.NotFoundError`."""
 
 
-def _fake_modal(monkeypatch, remote_fn, remote_gen=None, looked_up=None):
+class _Outage(Exception):
+    """Modal itself failing, as opposed to one rally."""
+
+
+def _fake_modal(monkeypatch, remote_fn, one_rally=None, looked_up=None):
     """A `modal` module with one deployed function behind every name.
 
-    `remote_gen` defaults to a generator that raises NotFound before its first
-    event — the state of a deployment that predates `classify_windows_stream`
-    (CF-255) — so callers written against `.remote` keep exercising the
+    `one_rally` stands in for `classify_window`, called per rally; an exception
+    it raises comes back as that rally's result, as with return_exceptions=True.
+    Left out, the lookup fails on the first result — a deployment that predates
+    it (CF-703) — so callers written against `.remote` keep exercising the
     blocking path. `looked_up`, if given, collects the names asked of
     `Function.from_name` in order.
     """
-    def not_deployed(*args):
-        raise _NotFound("no such function")
-        yield  # never reached; it makes this a generator, like the real remote_gen
+    def starmap(jobs, order_outputs, return_exceptions):
+        assert return_exceptions and not order_outputs
+        if one_rally is None:
+            raise _NotFound("no such function")
+        for job in jobs:
+            try:
+                result = one_rally(*job)
+            except _Outage:
+                raise
+            except Exception as err:
+                result = err
+            yield result
 
     def from_name(app, fn):
         if looked_up is not None:
             looked_up.append(fn)
-        return types.SimpleNamespace(remote=remote_fn, remote_gen=remote_gen or not_deployed)
+        return types.SimpleNamespace(remote=remote_fn, starmap=starmap)
 
     modal_sdk = types.ModuleType("modal")
     modal_sdk.Function = types.SimpleNamespace(from_name=from_name)
@@ -364,7 +378,7 @@ def test_missing_pose_runtime_is_a_permanent_error(monkeypatch, fake_detect):
 
 # ── The cross-process boundary ───────────────────────────────────────────────
 
-@pytest.mark.parametrize("wire", ["stream", "blocking"])
+@pytest.mark.parametrize("wire", ["per_rally", "blocking"])
 def test_numpy_scalars_never_reach_the_modal_boundary(monkeypatch, wire):
     """A numpy-2 pickle names `numpy._core`, which a numpy-1.x image cannot
     import, so a version split fails at *deserialization* on the far side — and
@@ -390,11 +404,11 @@ def test_numpy_scalars_never_reach_the_modal_boundary(monkeypatch, wire):
         sent["windows"] = windows
         return windows
 
-    def remote_gen(url, windows, model, imgsz, skip):
-        sent["windows"] = windows
-        yield {"windows": windows}
+    def one_rally(index, url, window, model, imgsz, skip):
+        sent["windows"] = [window]
+        return index, window
 
-    _fake_modal(monkeypatch, remote, remote_gen=remote_gen if wire == "stream" else None)
+    _fake_modal(monkeypatch, remote, one_rally=one_rally if wire == "per_rally" else None)
 
     windows = [{
         "start": np.float64(1.0),
@@ -437,123 +451,126 @@ def test_json_safe_leaves_ordinary_payloads_untouched():
 
 
 
-# ── CF-255: the GPU call streams per-rally progress ──────────────────────────
+# ── CF-703: one call per rally, several at a time ────────────────────────────
+
+THREE = [dict(WINDOWS[0], start=s, end=e) for s, e in ((1.0, 6.0), (10.0, 30.0), (40.0, 48.0))]
+
 
 def _never_remote(*args):
-    raise AssertionError("the blocking call must not run when the stream served")
+    raise AssertionError("the blocking call must not run when the rallies were served")
 
 
-def test_refinement_prefers_the_stream_and_relays_its_progress(monkeypatch):
-    """Refinement is 12-16% of the bar on a Modal run and used to sit frozen
-    for its whole duration; the stream is what moves it."""
+def _gpu(index, url, window, model, imgsz, skip):
+    return index, dict(window, action="gpu")
+
+
+def test_rallies_go_out_longest_first_and_come_back_in_game_order(monkeypatch):
+    """A long rally sent last would be the one everybody waits for. Progress is
+    per rally (CF-255): this stage used to sit frozen for its whole duration."""
     from app.workers import tasks
 
-    def remote_gen(url, windows, model, imgsz, skip):
-        yield {"progress": 0.5}
-        yield {"progress": 1.0}
-        yield {"windows": [dict(w, action="gpu") for w in windows]}
+    sent, looked_up, seen = [], [], []
 
-    looked_up = []
-    _fake_modal(monkeypatch, _never_remote, remote_gen=remote_gen, looked_up=looked_up)
-    seen = []
+    def one_rally(index, url, window, *config):
+        sent.append(window["start"])
+        return _gpu(index, url, window, *config)
 
-    out = tasks._classify_windows_modal("raw/x.mp4", WINDOWS, on_progress=seen.append)
+    _fake_modal(monkeypatch, _never_remote, one_rally=one_rally, looked_up=looked_up)
 
-    assert seen == [0.5, 1.0]
-    assert [w["action"] for w in out] == ["gpu"]
-    assert looked_up == ["classify_windows_stream"]
+    out = tasks._classify_windows_modal("raw/x.mp4", THREE, on_progress=seen.append)
+
+    assert sent == [10.0, 40.0, 1.0]
+    assert out == [dict(w, action="gpu") for w in THREE]
+    assert seen == [1 / 3, 2 / 3, 1.0]
+    assert looked_up == ["classify_window"]
 
 
-def test_refinement_falls_back_to_the_blocking_call_when_the_stream_is_not_deployed(
-    monkeypatch,
-):
-    """`from_name` is lazy, so a missing deploy surfaces on the first pull. A
-    worker ahead of the Modal deploy must still refine — on the function that
-    is there — rather than fall through to local CPU, which in the deployed
-    image means no pose at all."""
+def test_a_failed_rally_keeps_its_own_label_and_is_reported(monkeypatch, caplog):
+    import logging
+
     from app.workers import tasks
+
+    def one_rally(index, url, window, *config):
+        if index == 1:
+            raise RuntimeError("container died")
+        return _gpu(index, url, window, *config)
+
+    _fake_modal(monkeypatch, _never_remote, one_rally=one_rally)
+
+    with caplog.at_level(logging.WARNING):
+        out = tasks._classify_windows_modal("raw/x.mp4", THREE)
+
+    assert out == [dict(THREE[0], action="gpu"), THREE[1], dict(THREE[2], action="gpu")]
+    [error] = [r for r in caplog.records if r.levelno == logging.ERROR]
+    assert "missed 1 of 3 rallies" in error.getMessage()
+
+
+def test_an_outage_partway_keeps_the_labels_already_back(monkeypatch, caplog):
+    from app.workers import tasks
+
+    def one_rally(index, url, window, *config):
+        if index == 2:  # the second sent
+            raise _Outage("connection lost")
+        return _gpu(index, url, window, *config)
+
+    _fake_modal(monkeypatch, _never_remote, one_rally=one_rally)
+
+    out = tasks._classify_windows_modal("raw/x.mp4", THREE)
+
+    assert [w["action"] for w in out] == ["spike", "gpu", "spike"]
+    assert "missed 2 of 3 rallies" in caplog.text
+
+
+def test_an_outage_before_any_rally_is_the_callers_to_handle(monkeypatch):
+    """_refine_with_pose turns this into the local fallback and its own report."""
+    from app.workers import tasks
+
+    def one_rally(*args):
+        raise _Outage("Modal is down")
+
+    _fake_modal(monkeypatch, _never_remote, one_rally=one_rally)
+
+    with pytest.raises(_Outage):
+        tasks._classify_windows_modal("raw/x.mp4", THREE)
+
+
+@pytest.mark.parametrize("state", ["not deployed", "every rally failed"])
+def test_the_blocking_call_gets_a_try_when_no_rally_came_back(monkeypatch, state):
+    """A worker ahead of the Modal deploy, or a video that can only be
+    downloaded. Falling through to local CPU means no pose at all in the
+    deployed image."""
+    from app.workers import tasks
+
+    def unseekable(*args):
+        raise RuntimeError("Source URL is not seekable")
 
     looked_up = []
     _fake_modal(
         monkeypatch,
         lambda url, windows, model, imgsz, skip: [dict(w, action="blocking") for w in windows],
+        one_rally=None if state == "not deployed" else unseekable,
         looked_up=looked_up,
     )
-    seen = []
 
-    out = tasks._classify_windows_modal("raw/x.mp4", WINDOWS, on_progress=seen.append)
+    out = tasks._classify_windows_modal("raw/x.mp4", THREE)
 
-    assert [w["action"] for w in out] == ["blocking"]
-    assert seen == [], "the blocking call has no progress to report"
-    assert looked_up == ["classify_windows_stream", "classify_windows_remote"]
-
-
-def test_a_not_found_after_the_first_event_is_a_failure_not_a_missing_deploy(monkeypatch):
-    """Once the stream has produced events the function plainly exists; a
-    NotFound then is a mid-run fault. Re-running the whole GPU job on the
-    blocking function would double the T4 bill and hide the fault."""
-    from app.workers import tasks
-
-    def remote_gen(url, windows, model, imgsz, skip):
-        yield {"progress": 0.5}
-        raise _NotFound("gone mid-run")
-
-    _fake_modal(monkeypatch, _never_remote, remote_gen=remote_gen)
-
-    with pytest.raises(_NotFound):
-        tasks._classify_windows_modal("raw/x.mp4", WINDOWS, on_progress=lambda f: None)
+    assert [w["action"] for w in out] == ["blocking"] * 3
+    assert looked_up == ["classify_window", "classify_windows_remote"]
 
 
 def test_a_raising_progress_callback_does_not_fail_refinement(monkeypatch, caplog):
     """Reporting must never break processing."""
-    import logging
-
     from app.workers import tasks
 
-    def remote_gen(url, windows, model, imgsz, skip):
-        yield {"progress": 0.5}
-        yield {"windows": [dict(w, action="gpu") for w in windows]}
-
-    _fake_modal(monkeypatch, _never_remote, remote_gen=remote_gen)
+    _fake_modal(monkeypatch, _never_remote, one_rally=_gpu)
 
     def broken(fraction):
         raise RuntimeError("db write failed")
 
-    with caplog.at_level(logging.WARNING):
-        out = tasks._classify_windows_modal("raw/x.mp4", WINDOWS, on_progress=broken)
+    out = tasks._classify_windows_modal("raw/x.mp4", THREE, on_progress=broken)
 
-    assert [w["action"] for w in out] == ["gpu"]
+    assert [w["action"] for w in out] == ["gpu"] * 3
     assert "Progress callback failed" in caplog.text
-
-
-def test_a_stream_that_ends_without_windows_is_an_error(monkeypatch):
-    """Progress events alone are not a result; the caller's except clause
-    turns this into the local fallback rather than persisting nothing."""
-    from app.workers import tasks
-
-    def remote_gen(url, windows, model, imgsz, skip):
-        yield {"progress": 1.0}
-
-    _fake_modal(monkeypatch, _never_remote, remote_gen=remote_gen)
-
-    with pytest.raises(RuntimeError, match="without a windows event"):
-        tasks._classify_windows_modal("raw/x.mp4", WINDOWS)
-
-
-def test_the_stream_is_used_even_when_nobody_listens(monkeypatch):
-    """No callback is not a reason to take the blocking path: the two functions
-    do the same work, and one code path is easier to keep honest than two."""
-    from app.workers import tasks
-
-    def remote_gen(url, windows, model, imgsz, skip):
-        yield {"progress": 1.0}
-        yield {"windows": [dict(w, action="gpu") for w in windows]}
-
-    _fake_modal(monkeypatch, _never_remote, remote_gen=remote_gen)
-
-    out = tasks._classify_windows_modal("raw/x.mp4", WINDOWS)
-
-    assert [w["action"] for w in out] == ["gpu"]
 
 
 def test_refine_skips_modal_entirely_when_no_rallies_survived(monkeypatch, fake_detect):
@@ -654,70 +671,34 @@ def test_refinement_falls_back_to_a_download_when_the_url_cannot_be_seeked(
     assert video_path == pulled["dest"], "must decode the copy it just pulled down"
 
 
-def _progress_reporting_detect(fake_detect, monkeypatch):
-    """Make the stand-in `classify_within_windows` drive its callback the way
-    the real one does: once per window, with the fraction finished."""
-    def classify_within_windows(video_path, windows, **kwargs):
-        fake_detect.calls.append(("classify", video_path, windows, kwargs))
-        report = kwargs.get("on_progress")
-        for i in range(len(windows)):
-            if report is not None:
-                report((i + 1) / len(windows))
-        return [dict(w, action="local") for w in windows]
-
-    monkeypatch.setattr(fake_detect, "classify_within_windows", classify_within_windows)
-
-
-def test_the_stream_yields_a_progress_event_per_window_then_the_windows(
-    monkeypatch, modal_pose, fake_detect
-):
-    """The event shape the worker reads: {"progress": f} while running, then
-    one {"windows": [...]} — the same contract as `track_ball_stream`."""
-    _progress_reporting_detect(fake_detect, monkeypatch)
-    monkeypatch.setattr(modal_pose, "_streamable", lambda url: True)
-
-    three = [dict(WINDOWS[0], start=s) for s in (1.0, 10.0, 20.0)]
-    url = "https://r2.example/raw/x.mp4?sig=abc"
-    events = list(modal_pose.classify_windows_stream(url, three, "yolov8s-pose.pt", 1280, 4))
-
-    assert events[:-1] == [{"progress": 1 / 3}, {"progress": 2 / 3}, {"progress": 1.0}]
-    assert [w["action"] for w in events[-1]["windows"]] == ["local"] * 3
-    _, video_path, _, _ = fake_detect.calls[0]
-    assert video_path == url, "the stream reads the source in place like the blocking call"
-
-
-def test_the_stream_downloads_when_the_url_cannot_be_seeked(monkeypatch, modal_pose, fake_detect):
-    """Same degradation as the blocking call; the two share one body so it
-    cannot drift, and this pins that the stream actually goes through it."""
-    _progress_reporting_detect(fake_detect, monkeypatch)
-    monkeypatch.setattr(modal_pose, "_streamable", lambda url: False)
-    pulled = {}
-    monkeypatch.setattr(
-        modal_pose, "_download", lambda url, dest: pulled.update(url=url, dest=dest)
-    )
+def test_one_rally_is_read_in_place_and_keeps_its_index(monkeypatch, modal_pose, fake_detect):
+    """`source_reads` is what makes a rally that decodes no frames an error
+    here: with one rally per call there is no earlier one to have proved the
+    stream alive."""
+    probes = []
+    monkeypatch.setattr(modal_pose, "_streamable", lambda url: probes.append(url) or True)
 
     url = "https://r2.example/raw/x.mp4?sig=abc"
-    events = list(modal_pose.classify_windows_stream(url, WINDOWS, "yolov8s-pose.pt", 1280, 4))
+    for index in (7, 8):
+        got, window = modal_pose.classify_window(index, url, WINDOWS[0], "m", 640, 4)
+        assert (got, window["action"]) == (index, "local")
 
-    assert pulled["url"] == url
-    _, video_path, _, _ = fake_detect.calls[0]
-    assert video_path == pulled["dest"]
-    assert events[-1]["windows"]
+    _, video_path, windows, kwargs = fake_detect.calls[0]
+    assert (video_path, windows) == (url, WINDOWS)
+    assert kwargs["source_reads"] is True
+    assert probes == [url], "one probe per container, not per rally"
 
 
-def test_a_failure_inside_the_stream_reaches_the_caller(monkeypatch, modal_pose, fake_detect):
-    """The refinement runs on a thread; its exception has to cross back into
-    the generator, or the worker would see a stream that just ends — and
-    `_classify_windows_modal` treats that as an error with less to say."""
-    def broken(video_path, windows, **kwargs):
-        raise RuntimeError("decoder died")
+def test_one_rally_never_downloads_the_whole_video(monkeypatch, modal_pose, fake_detect):
+    """Ten containers would each pull the same object. The worker sends this
+    case to the blocking call, which pulls it once. A failed probe is retried."""
+    answers = iter([False, True])
+    monkeypatch.setattr(modal_pose, "_streamable", lambda url: next(answers))
 
-    monkeypatch.setattr(fake_detect, "classify_within_windows", broken)
-    monkeypatch.setattr(modal_pose, "_streamable", lambda url: True)
-
-    gen = modal_pose.classify_windows_stream("https://r2.example/x.mp4", WINDOWS, "m", 640, 4)
-    with pytest.raises(RuntimeError, match="decoder died"):
-        list(gen)
+    args = ("https://r2.example/x.mp4", WINDOWS[0], "m", 640, 4)
+    with pytest.raises(RuntimeError, match="not seekable"):
+        modal_pose.classify_window(0, *args)
+    assert modal_pose.classify_window(0, *args)[0] == 0
 
 
 def test_the_full_scan_still_downloads(monkeypatch, modal_pose, fake_detect):

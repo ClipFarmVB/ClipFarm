@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import logging
 import os
+from functools import lru_cache
 from dataclasses import dataclass, field
 from typing import Literal
 
@@ -33,6 +34,19 @@ def _model_path(name: str) -> str:
     if models_dir and os.sep not in name and "/" not in name:
         return os.path.join(models_dir, name)
     return name
+
+
+@lru_cache(maxsize=1)
+def _load_pose_model(path: str):
+    """The pose model, kept between calls.
+
+    Modal sends each GPU container several rallies, one call apiece (CF-703),
+    and reloading the weights for every one of them would be paid in T4 time.
+    """
+    from ultralytics import YOLO
+
+    return YOLO(path)
+
 
 class PoseStreamError(RuntimeError):
     """The video stream died partway through refinement.
@@ -460,6 +474,7 @@ def classify_within_windows(
     imgsz: int = 1280,
     skip_frames: int = SKIP_FRAMES,
     on_progress=None,
+    source_reads: bool = False,
 ) -> list[dict]:
     """
     Run pose classification only inside the given time windows (rally clips).
@@ -484,13 +499,16 @@ def classify_within_windows(
                      what the progress bar and its ETA have been missing
                      (CF-255). A failing callback is logged and ignored:
                      reporting must never break processing.
+        source_reads: The caller has already read a frame from this source, so
+                     a window that yields none is a dead stream even if it is
+                     the first. Needed when windows arrive one per call, where
+                     there is no earlier window to have proved it (CF-703).
     """
     if not windows:
         return windows
 
     try:
-        from ultralytics import YOLO
-        model = YOLO(_model_path(model_name))
+        model = _load_pose_model(_model_path(model_name))
     except ImportError:
         logger.warning("ultralytics not installed — skipping pose refinement")
         return windows
@@ -510,7 +528,7 @@ def classify_within_windows(
 
     refined: list[dict] = []
     scored = 0            # windows that actually produced a pose signal
-    decoded_any = False   # have we ever successfully read a frame?
+    decoded_any = source_reads   # have we ever successfully read a frame?
 
     for i, window in enumerate(windows):
         w_start = window["start"]
