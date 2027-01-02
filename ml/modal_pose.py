@@ -29,6 +29,7 @@ Requires a Modal account + CLI auth (`modal setup`) and MODAL_TOKEN_ID /
 MODAL_TOKEN_SECRET wherever this is invoked from.
 """
 import logging
+from functools import lru_cache
 
 import modal
 
@@ -127,26 +128,13 @@ def classify_windows_remote(
     footage actually decoded instead, and `classify_within_windows` already
     seeks per window, so nothing above this call changes.
 
+    The worker prefers `classify_window` below, which does one rally per call
+    (CF-703). This one serves a worker older than that, and a source that can
+    only be downloaded.
+
     Expiry is not a new exposure: the presigned URL is good for an hour and this
     function's timeout is half that, so a stream outliving its signature cannot
     happen while those two numbers hold.
-    """
-    return _refine_from_url(video_url, windows, model_name, imgsz, skip_frames)
-
-
-def _refine_from_url(
-    video_url: str,
-    windows: list[dict],
-    model_name: str,
-    imgsz: int,
-    skip_frames: int,
-    on_progress=None,
-) -> list[dict]:
-    """The body shared by `classify_windows_remote` and `classify_windows_stream`:
-    pick how the source is read, then run `classify_within_windows` on it.
-
-    One place rather than two so the seek-or-download choice cannot drift
-    between the blocking and streaming entry points.
     """
     import os
     import tempfile
@@ -160,7 +148,6 @@ def _refine_from_url(
         return classify_within_windows(
             video_url, windows,
             model_name=model_name, imgsz=imgsz, skip_frames=skip_frames,
-            on_progress=on_progress,
         )
 
     # No seekable read — an image whose FFmpeg lacks https, or a store that
@@ -174,64 +161,62 @@ def _refine_from_url(
         return classify_within_windows(
             local_path, windows,
             model_name=model_name, imgsz=imgsz, skip_frames=skip_frames,
-            on_progress=on_progress,
         )
 
 
-@app.function(image=image, gpu="T4", timeout=1800)
-def classify_windows_stream(
+# GPU containers one deployment may run at once, and with it the spend a burst of
+# games can reach. Extra rallies queue. Modal's Starter plan also stops at 10.
+MAX_CONTAINERS = 10
+# Seconds an idle GPU is kept, and billed. At Modal's default of 60, ten of them
+# idling after a game would cost more than the work did (measured in CF-691).
+SCALEDOWN = 2
+# Physical cores. Measured on a 31-min 1080p60 game: 42 rallies took ~30 s across
+# ten GPUs at 1, 2 and 4 alike, after 35-55 s of containers starting.
+CPU = 1
+
+
+@lru_cache(maxsize=1)
+def _checked_source(video_url: str) -> None:
+    """Raise unless the URL can be read in place. Asked once per container.
+
+    lru_cache does not keep an exception, so a failed probe is tried again.
+    """
+    if not _streamable(video_url):
+        raise RuntimeError("Source URL is not seekable")
+
+
+@app.function(
+    image=image, gpu="T4", cpu=CPU, timeout=900, retries=1,
+    max_containers=MAX_CONTAINERS, scaledown_window=SCALEDOWN,
+)
+def classify_window(
+    index: int,
     video_url: str,
-    windows: list[dict],
+    window: dict,
     model_name: str,
     imgsz: int,
     skip_frames: int,
-):
+) -> tuple[int, dict]:
     """
-    Same refinement as `classify_windows_remote`, but a generator: yields
-    {"progress": 0-1} after each window while the GPU run is in flight (Modal
-    streams them to the caller via `remote_gen`) and finally {"windows": [...]}.
+    Pose-refine one rally, so the worker can send a game's rallies side by side
+    (CF-703). No rally's label depends on another's.
 
-    Gives the worker live progress for the bar/ETA (CF-255) — a blocking
-    `.remote()` call has no channel for progress until it returns, and
-    refinement is 12-16% of the bar on a Modal run, frozen for its whole
-    duration. Same shape as `track_ball_stream` in `modal_app.py`: the
-    callback fires from the refinement thread, a Queue bridges it to this
-    generator (yield can't cross threads), and one event per rally is at most
-    a few hundred events per game.
+    `index` is echoed back, since the caller takes results as they finish; each
+    one is also its progress signal (CF-255).
 
-    The blocking function stays deployed beside this one: a worker running
-    ahead of this deploy falls back to it when this name is not found, and a
-    worker behind the worker-side change never asks for this one.
+    Raises rather than downloading when the URL cannot be read in place: that
+    would pull the whole video once per container. The worker then falls back to
+    `classify_windows_remote`, which pulls it once.
     """
-    import queue
-    import threading
+    from ml.pipeline.detect import classify_within_windows
 
-    events: queue.Queue = queue.Queue()
-    result: dict = {}
-
-    def run() -> None:
-        try:
-            result["windows"] = _refine_from_url(
-                video_url, windows, model_name, imgsz, skip_frames,
-                on_progress=events.put,
-            )
-        except BaseException as exc:  # re-raised in the generator below
-            result["error"] = exc
-        finally:
-            events.put(None)  # sentinel: refinement finished either way
-
-    worker = threading.Thread(target=run, daemon=True)
-    worker.start()
-    while True:
-        item = events.get()
-        if item is None:
-            break
-        yield {"progress": float(item)}
-    worker.join()
-
-    if "error" in result:
-        raise result["error"]
-    yield {"windows": result["windows"]}
+    _checked_source(video_url)
+    [refined] = classify_within_windows(
+        video_url, [window],
+        model_name=model_name, imgsz=imgsz, skip_frames=skip_frames,
+        source_reads=True,
+    )
+    return index, refined
 
 
 @app.function(image=image, gpu="T4", timeout=3600)

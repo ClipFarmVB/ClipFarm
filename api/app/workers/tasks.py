@@ -630,49 +630,58 @@ def _classify_windows_modal(r2_key: str, windows: list[dict], on_progress=None) 
     Pose-refine rally windows on Modal GPU (CF-164). Raises on any failure;
     the caller falls back to local CPU pose.
 
-    Prefers the streaming function (classify_windows_stream) so the progress
-    bar moves per rally during the GPU run (CF-255); falls back to the blocking
-    call when only the older deployment exists. Same two-step shape as
-    `_track_ball_modal`, for the same reason.
+    Sends one rally per call, several GPUs at a time (CF-703), and reports
+    progress as each comes back (CF-255). A rally that fails keeps its
+    ball-trajectory label, since one rally's label is not worth losing the
+    other forty's. If none comes back, the single blocking call gets a try: it
+    is what an older deployment has, and it can download a video that cannot be
+    read in place.
     """
     import modal as modal_sdk
     from app.config import settings
     from app.services import storage as s3
 
     video_url = s3.presign_url(r2_key, expires_in=3600)
-    args = (
-        video_url, _json_safe(windows),
-        settings.pose_model, settings.pose_imgsz, settings.pose_skip_frames,
-    )
+    sent = _json_safe(windows)
+    config = (settings.pose_model, settings.pose_imgsz, settings.pose_skip_frames)
 
-    streaming_started = False
+    refined: dict[int, dict] = {}
+    # Longest first, so a long rally is not the last one everybody waits for.
+    order = sorted(range(len(sent)), key=lambda i: sent[i]["start"] - sent[i]["end"])
     try:
-        fn = modal_sdk.Function.from_name("clipfarm-pose", "classify_windows_stream")
-        refined = None
-        for event in fn.remote_gen(*args):
-            streaming_started = True
-            if "progress" in event and on_progress:
+        fn = modal_sdk.Function.from_name("clipfarm-pose", "classify_window")
+        for result in fn.starmap(
+            [(i, video_url, sent[i], *config) for i in order],
+            order_outputs=False, return_exceptions=True,
+        ):
+            if isinstance(result, BaseException):
+                logger.warning("Pose failed on one rally (%s)", type(result).__name__)
+                continue
+            index, window = result
+            refined[index] = window
+            if on_progress:
                 try:
-                    on_progress(event["progress"])
+                    on_progress(len(refined) / len(sent))
                 except Exception:
                     logger.warning("Progress callback failed", exc_info=True)
-            elif "windows" in event:
-                refined = event["windows"]
-        if refined is None:
-            raise RuntimeError("Modal stream ended without a windows event")
-        return refined
-    except modal_sdk.exception.NotFoundError:
-        # from_name is lazy, so a missing deploy can surface on the first
-        # remote_gen pull — hence the try spans the loop. But once the stream
-        # has produced events, a NotFound is a mid-run failure, not a missing
-        # function: re-raise so the caller falls back to local CPU instead of
-        # silently re-running the whole GPU job on the blocking function.
-        if streaming_started:
+    except Exception as err:
+        # from_name is lazy, so a missing deploy surfaces here, on the first
+        # result; the blocking call below may still be there. Any other failure
+        # before the first result is Modal's, and the caller's to handle.
+        if not refined and not isinstance(err, modal_sdk.exception.NotFoundError):
             raise
-        logger.info("classify_windows_stream not deployed yet — using blocking Modal call")
+        logger.warning("Per-rally pose on Modal stopped (%s)", err)
 
-    fn = modal_sdk.Function.from_name("clipfarm-pose", "classify_windows_remote")
-    return fn.remote(*args)
+    if not refined:
+        fn = modal_sdk.Function.from_name("clipfarm-pose", "classify_windows_remote")
+        return fn.remote(video_url, sent, *config)
+    if len(refined) < len(sent):
+        # ERROR, like the full fallback in _refine_with_pose, so Sentry hears of it.
+        logger.error(
+            "Pose refinement missed %d of %d rallies; they keep their trajectory labels",
+            len(sent) - len(refined), len(sent),
+        )
+    return [refined.get(i, window) for i, window in enumerate(sent)]
 
 
 def _refine_with_pose(
