@@ -430,7 +430,17 @@ input[type="range"]::-webkit-slider-thumb:hover {
 .ticker {
   display: flex;
   width: max-content;
-  animation: ticker 28s linear infinite;
+  animation: ticker 112s linear infinite;
+}
+/* How far the landing hero reaches past the content column on the right: the
+   empty margin there, less some air, up to 200px. The column is the layout's
+   1024px box, and signed in the 220px rail comes off the width. */
+.hero-bleed {
+  --rail: 0px;
+  margin-right: calc(-1 * clamp(0px, (100vw - var(--rail) - 1024px) / 2 - 1.5rem, 200px));
+}
+@media (min-width: 1024px) {
+  html.signed-in .hero-bleed { --rail: 220px; }
 }
 .word-up {
   display: inline-block;

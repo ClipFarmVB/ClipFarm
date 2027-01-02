@@ -26,6 +26,15 @@ const mocks = vi.hoisted(() => ({
   resetUploadStore: vi.fn(),
   emit: null as null | ((event: string, session: unknown) => void),
   initialSession: null as unknown,
+  pathname: "/",
+  router: { replace: vi.fn() },
+  signOut: vi.fn(),
+}));
+
+// One router for every call: the real one is stable too, and an effect keys on it.
+vi.mock("next/navigation", () => ({
+  usePathname: () => mocks.pathname,
+  useRouter: () => mocks.router,
 }));
 
 vi.mock("@/lib/gamesCache", () => ({
@@ -44,12 +53,12 @@ vi.mock("@/lib/supabase", () => ({
         mocks.emit = cb;
         return { data: { subscription: { unsubscribe: () => {} } } };
       },
-      signOut: () => Promise.resolve(),
+      signOut: mocks.signOut,
     },
   }),
 }));
 
-import { AuthProvider } from "@/contexts/AuthContext";
+import { AuthProvider, useAuth } from "@/contexts/AuthContext";
 
 const sessionFor = (id: string) => ({ user: { id } });
 
@@ -60,6 +69,12 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.emit = null;
   mocks.initialSession = null;
+  mocks.pathname = "/";
+  // As Supabase does: the event first, then the promise.
+  mocks.signOut.mockImplementation(async () => {
+    mocks.emit?.("SIGNED_OUT", null);
+    return { error: null };
+  });
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
@@ -231,5 +246,79 @@ describe("AuthProvider — clearing the games cache on an identity change (CF-29
     const cleared = mocks.clearGamesCache.mock.invocationCallOrder[0];
     const prefetched = mocks.prefetchGames.mock.invocationCallOrder[0];
     expect(cleared).toBeLessThan(prefetched);
+  });
+});
+
+describe("AuthProvider — leaving a private page when nobody is signed in (CF-73)", () => {
+  function Grab() {
+    const { user, signOut } = useAuth();
+    return <button onClick={() => void signOut()}>{user ? "in" : "out"}</button>;
+  }
+  const signOut = async () => container.querySelector("button")!.click();
+  const render = () => act(async () => root.render(<AuthProvider><Grab /></AuthProvider>));
+  const open = async (pathname: string, session: unknown) => {
+    mocks.pathname = pathname;
+    mocks.initialSession = session;
+    await render();
+  };
+  const replace = mocks.router.replace;
+
+  it.each(["/games/abc", "/collections", "/u/someone"])("goes home from %s on sign-out", async (path) => {
+    await open(path, sessionFor("user-a"));
+    expect(replace).not.toHaveBeenCalled();
+    await act(() => signOut());
+    expect(replace.mock.calls).toEqual([["/"]]);
+  });
+
+  it("stays put when signing out on the home page", async () => {
+    await open("/", sessionFor("user-a"));
+    await act(() => signOut());
+    expect(replace).not.toHaveBeenCalled();
+  });
+
+  it("asks for a login when the session ends some other way, or on Back", async () => {
+    await open("/games/abc", sessionFor("user-a"));
+    await emit("SIGNED_OUT", null); // another tab, or a dead refresh token
+    expect(replace.mock.calls).toEqual([["/login?next=%2Fgames%2Fabc"]]);
+
+    replace.mockClear();
+    mocks.pathname = "/";
+    await render();
+    mocks.pathname = "/collections";
+    await render();
+    expect(replace.mock.calls).toEqual([["/login?next=%2Fcollections"]]);
+  });
+
+  it("leaves a public page alone when the session ends some other way", async () => {
+    await open("/u/someone", sessionFor("user-a"));
+    await emit("SIGNED_OUT", null);
+    expect(replace).not.toHaveBeenCalled();
+  });
+
+  it("does not take a session that never loaded for a sign-out", async () => {
+    await open("/games", null);
+    expect(replace).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["an error", async () => ({ error: new Error("offline") })],
+    ["a rejection", async () => { throw new Error("offline"); }],
+  ])("signs this browser out even when the server cannot: %s", async (_name, result) => {
+    const set = vi.spyOn(document, "cookie", "set");
+    vi.spyOn(document, "cookie", "get").mockReturnValue(
+      "theme=dark; sb-x-auth-token.0=a; sb-x-auth-token.1=b; sb-x-auth-token-code-verifier=c",
+    );
+    mocks.signOut.mockImplementation(result);
+    await open("/games", sessionFor("user-a"));
+    await act(() => signOut());
+
+    expect(set.mock.calls.map(([c]) => c)).toEqual([
+      "sb-x-auth-token.0=; path=/; max-age=0",
+      "sb-x-auth-token.1=; path=/; max-age=0",
+    ]);
+    expect(mocks.clearGamesCache).toHaveBeenCalled();
+    expect(container.textContent).toBe("out");
+    expect(replace.mock.calls).toEqual([["/"]]);
+    vi.restoreAllMocks();
   });
 });

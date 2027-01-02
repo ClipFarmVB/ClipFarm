@@ -35,9 +35,10 @@ const ACTIONS = [
   { label: "set",    dot: "bg-violet-400"  },
   { label: "block",  dot: "bg-orange-400"  },
 ];
-// Two copies × two passes = 4 full sets, always fills the viewport width.
-// Animation moves by -50% (= one full double-set), creating a seamless loop.
-const TICKER = [...ACTIONS, ...ACTIONS, ...ACTIONS, ...ACTIONS];
+// The strip slides by half its own length and starts over, so each half has to
+// be at least as wide as the page or the end shows. One set is about 490px;
+// eight fill a 4K screen.
+const TICKER = Array.from({ length: 16 }, () => ACTIONS).flat();
 
 // ─── B: Headline words ────────────────────────────────────────────
 const HEADLINE = [
@@ -168,17 +169,22 @@ export default function HomePage() {
       <MoltenBackdrop><HexCursor /></MoltenBackdrop>
 
       {/* ── A: Scrolling ticker ─────────────────────────────────── */}
-      <div className="-mx-4 overflow-hidden border-b border-border/40 sm:-mx-6 lg:-mx-8" aria-hidden>
-        <div className="ticker">
-          {TICKER.map((item, i) => (
-            <div
-              key={i}
-              className="flex items-center gap-2 px-6 py-2.5 whitespace-nowrap border-r border-border/40"
-            >
-              <span className={`h-1.5 w-1.5 rounded-full shrink-0 ${item.dot}`} />
-              <span className="text-ms-xs font-medium text-subtle">{item.label}</span>
-            </div>
-          ))}
+      {/* Edge to edge: with no positioned ancestor before the layout's <main>
+          (as MoltenBackdrop also relies on), `inset-x-0` spans the whole page,
+          and with no `top` it stays where it is. The outer box keeps its place. */}
+      <div className="h-10" aria-hidden>
+        <div className="absolute inset-x-0 h-10 overflow-hidden border-b border-border/40">
+          <div className="ticker h-full">
+            {TICKER.map((item, i) => (
+              <div
+                key={i}
+                className="flex items-center gap-2 px-6 whitespace-nowrap border-r border-border/40"
+              >
+                <span className={`h-1.5 w-1.5 rounded-full shrink-0 ${item.dot}`} />
+                <span className="text-ms-xs font-medium text-subtle">{item.label}</span>
+              </div>
+            ))}
+          </div>
         </div>
       </div>
 
@@ -197,8 +203,10 @@ export default function HomePage() {
           {/* Two columns from lg: the text takes the larger share and the card
               stack the rest, so the visual scales with the layout and weighs
               about as much as the headline block instead of sitting at a
-              fixed 250px. */}
-          <div className="grid grid-cols-1 gap-12 lg:grid-cols-[minmax(0,1fr)_minmax(0,0.8fr)] lg:items-center lg:gap-16">
+              fixed 250px. On a wide screen `hero-bleed` lets the stack grow
+              into the empty margin on the right; the text keeps the page's
+              left edge. */}
+          <div className="hero-bleed grid grid-cols-1 gap-12 lg:grid-cols-[minmax(0,1fr)_minmax(0,0.8fr)] lg:items-center lg:gap-16 xl:grid-cols-2">
 
             {/* Left: eyebrow + headline (B) + subtitle + CTA */}
             <div className="max-w-[560px]">
@@ -248,7 +256,7 @@ export default function HomePage() {
                 is the cards' base size here, a step up from the sample grid.
                 HeroTilt leans the fan towards the cursor (CF-73). */}
             <HeroTilt
-              className="landing-fade relative hidden aspect-[4/3] w-full max-w-[440px] justify-self-end text-ms-lg lg:block"
+              className="landing-fade relative hidden aspect-[4/3] w-full max-w-[600px] justify-self-end text-ms-lg lg:block"
               style={{ animationDelay: "0.4s" }}
             >
               {/* Only the front card carries text; the two behind it show
